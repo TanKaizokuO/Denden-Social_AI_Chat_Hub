@@ -1,12 +1,12 @@
 # Maintainer: TanKaizokuO <https://github.com/TanKaizokuO>
 pkgname=denden
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc='WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one window'
 arch=('x86_64' 'aarch64')
 _repo=Denden-Social_AI_Chat_Hub
 url="https://github.com/TanKaizokuO/$_repo"
-license=('MIT')
+license=('PolyForm-Noncommercial-1.0.0')
 depends=('gtk4' 'webkitgtk-6.0' 'glib2' 'glibc' 'libgcc' 'hicolor-icon-theme')
 makedepends=('cargo')
 optdepends=('gst-plugins-good: voice notes and video' 'gst-libav: more audio and video formats')

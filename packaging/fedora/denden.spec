@@ -3,10 +3,10 @@
 %global repo Denden-Social_AI_Chat_Hub
 
 Name:           denden
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one window
-License:        MIT
+License:        PolyForm-Noncommercial-1.0.0
 URL:            https://github.com/TanKaizokuO/%{repo}
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
