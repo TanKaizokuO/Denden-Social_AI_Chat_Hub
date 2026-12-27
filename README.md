@@ -1,78 +1,218 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/home-dark.webp">
+  <img src="docs/home-light.webp" alt="Denden with seven tabs along the top and the signed-out Gemini page open" width="100%">
+</picture>
+
 # Denden
 
-WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one Linux window, plus a Token Ledger tab with your own Claude Code and omp usage. Written in Rust with GTK 4 and WebKitGTK 6.
+**Your chats, your feeds and your AI assistants as tabs in one quiet Linux window.**
 
-It opens those and nothing else. There is no address bar.
+6 websites · 1 optional usage page · any number of accounts · packages for Debian, Fedora and Arch · free for noncommercial use
 
+[Install with your agent](#install-with-your-agent) · [What is inside](#what-is-inside) · [Look around](#look-around) · [Install it yourself](#install-it-yourself) · [Good to know](#good-to-know) · [License](#license)
+
+![Rust 2024](https://img.shields.io/badge/Rust-2024_edition-b7410e?logo=rust&logoColor=white&style=flat-square)
+![GTK 4](https://img.shields.io/badge/GTK-4-4a86cf?logo=gtk&logoColor=white&style=flat-square)
+![WebKitGTK 6](https://img.shields.io/badge/WebKitGTK-6.0-3b5998?style=flat-square)
+![Linux](https://img.shields.io/badge/Linux-Wayland_and_X11-333333?logo=linux&logoColor=white&style=flat-square)
+[![Latest release](https://img.shields.io/github/v/release/TanKaizokuO/Denden-Social_AI_Chat_Hub?label=Download&color=2ea44f&style=flat-square)](https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub/releases/latest)
+
+</div>
+
+## Install with your agent
+
+Copy this into Claude Code, or any other AI agent that can run commands on your computer:
+
+```text
+Install the Denden desktop app on this computer for me.
+
+Denden keeps WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one Linux window.
+Repository: https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub
+Its license allows noncommercial use only. If this is a work computer, tell me that before you install.
+
+1. Check the computer. It must run Linux with a desktop on a 64-bit Intel or AMD processor
+   (`uname -sm` prints "Linux x86_64"). If it does not, stop and tell me why.
+2. Read /etc/os-release and pick one file from the latest release:
+   https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub/releases/latest
+   - Debian 13, Ubuntu 24.04, Linux Mint 22, or newer, and systems based on them: the .deb file
+   - Fedora 45 or newer: the .rpm file
+   - Arch and systems based on it: the .pkg.tar.zst file
+   For any other system, do not force a package. Ask me whether to build it from source,
+   as the README explains.
+3. Download that file and SHA256SUMS into a new temporary folder, and run
+   `sha256sum -c SHA256SUMS --ignore-missing` there. Stop if the check fails.
+4. Install the file with the system's package manager, so the libraries it needs come with it:
+   `sudo apt install ./<file>`, `sudo dnf install ./<file>` or `sudo pacman -U ./<file>`.
+   Show me the command first. Never ask me for my password: if you cannot run sudo, give me the
+   command to run in a terminal myself.
+5. Check that `command -v denden` finds the program.
+6. Tell me how to open it ("Denden" in the app launcher) and how to remove it. I will sign in
+   to my accounts myself: do not open ~/.local/share/denden, which holds my logins.
+```
+
+Prefer to do it by hand? See [Install it yourself](#install-it-yourself).
+
+## What is inside
+
+Denden opens these and nothing else. There is no address bar, and links to other websites open in your normal browser.
 The name comes from the Den Den Mushi, the snail phones in One Piece.
 
-## Install
+<div align="center">
 
-Build a package for your system, then install it:
+<a href="https://web.whatsapp.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/whatsapp-dark.svg"><img src="docs/cards/whatsapp-light.svg" width="264" alt="WhatsApp: notifications show who wrote and what they said. Unread count on the tab."></picture></a>
+<a href="https://www.instagram.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/instagram-dark.svg"><img src="docs/cards/instagram-light.svg" width="264" alt="Instagram: feed, reels and messages in their own tab. Unread count on the tab."></picture></a>
+<a href="https://www.linkedin.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/linkedin-dark.svg"><img src="docs/cards/linkedin-light.svg" width="264" alt="LinkedIn: links you get in a chat open here, not in a new browser tab."></picture></a>
+<a href="https://x.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/x-dark.svg"><img src="docs/cards/x-light.svg" width="264" alt="X: notes and posts, with the login kept between restarts."></picture></a>
+<a href="https://claude.ai/new"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/claude-dark.svg"><img src="docs/cards/claude-light.svg" width="264" alt="Claude: opens straight on a new chat at claude.ai."></picture></a>
+<a href="https://gemini.google.com/app"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/gemini-dark.svg"><img src="docs/cards/gemini-light.svg" width="264" alt="Gemini: the Gemini web app, one key away from your messages."></picture></a>
+<a href="#token-ledger"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/token-ledger-dark.svg"><img src="docs/cards/token-ledger-light.svg" width="264" alt="Token Ledger: what Claude Code and omp used, built on your own computer. Optional, no login."></picture></a>
+<a href="#several-accounts"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/accounts-dark.svg"><img src="docs/cards/accounts-light.svg" width="264" alt="Several accounts: each has its own tab, name and login."></picture></a>
+<a href="#make-it-yours"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/cards/glass-dark.svg"><img src="docs/cards/glass-light.svg" width="264" alt="Dark or light glass: follows your desktop, and so do the sites that support it."></picture></a>
 
-| System | Build | Install |
-|---|---|---|
-| Debian 13, Ubuntu 24.04, Linux Mint 22 or newer | `scripts/package.sh deb` | `sudo apt install ./dist/denden_*.deb` |
-| Fedora | `scripts/package.sh rpm` | `sudo dnf install ./dist/denden-*.rpm` |
-| Arch | `scripts/package.sh arch` | `sudo pacman -U dist/denden-*.pkg.tar.zst` |
+</div>
 
-The Fedora and Arch packages are built in Docker containers, so any Linux system can build them. The Debian package needs a Debian-based system with Rust 1.88 or newer and `sudo apt install dpkg-dev libwebkitgtk-6.0-dev libgtk-4-dev`. On Arch, `makepkg -si` in `packaging/arch` works too, once a version is tagged on GitHub.
+## Look around
 
-To install for your own user only, without root, run `scripts/install.sh`. `scripts/install.sh --uninstall` removes that copy. Use one way or the other, not both. Your logins stay when Denden is removed.
+### Pick your apps
 
-Then open **Denden** from the app launcher.
+The first start asks which apps to open and which of them may notify you. The <kbd>+</kbd> button brings this screen back.
+An app you switch off keeps its login.
 
-## How it behaves
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/start-dark.webp"><img src="docs/start-light.webp" alt="The start screen: a list of apps with a name field and switches for opening and notifications" width="100%"></picture>
 
-- **First start:** you choose which apps to open and which may notify you. The **+** button brings that screen back. An app you switch off keeps its login.
-- **Several accounts:** add as many accounts of an app as you like. Each has its own tab, name ("WhatsApp Personal", "WhatsApp Business"), login, unread count and notification choice. Removing one deletes its saved login from the computer.
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/ledger-dark.webp"><img src="docs/ledger-light.webp" alt="The Token Ledger tab with an overview of cost, requests and tokens"></picture><br><b>Token Ledger.</b> What your AI coding tools used, by model, project and day. The numbers here are invented.</td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/menu-dark.webp"><img src="docs/menu-light.webp" alt="The right-click menu of the Instagram tab: Notifications, Reload, Home page, Rename and accounts"></picture><br><b>Right-click a tab</b> to switch its notifications, reload it, go to its home page or rename it.</td>
+</tr>
+</table>
+
+### Several accounts
+
+Add as many accounts of an app as you like. Each has its own tab, name ("WhatsApp Personal", "WhatsApp Business"), login,
+unread count and notification choice. Removing one deletes its saved login from the computer.
+
+### Make it yours
+
+Denden follows the desktop's dark or light setting. The window is glass where the desktop blurs what is behind it, and each
+website is a solid pane in it. Every colour can be changed: copy the names you want from [`data/dark.css`](data/dark.css) into
+`~/.config/denden/style.css`. The pictures here use a clearer window than the default:
+
+```css
+@define-color hub_bar rgba(12, 14, 25, 0.62);
+```
+
+| Keys | Action |
+|---|---|
+| <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd> | Go to a tab |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Tab</kbd> | Next, previous tab |
+| <kbd>Alt</kbd> <kbd>←</kbd> | Back |
+| <kbd>Ctrl</kbd> <kbd>R</kbd> or <kbd>F5</kbd> | Reload |
+| <kbd>Ctrl</kbd> <kbd>+</kbd>, <kbd>Ctrl</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd> <kbd>0</kbd> | Zoom, remembered per account |
+| <kbd>Ctrl</kbd> <kbd>W</kbd> | Close a login popup |
+| <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
+
+`denden linkedin` opens the app on a given tab, or switches the running one, so you can put it on a keyboard shortcut.
+
+## Install it yourself
+
+Download the file for your system from the [latest release](https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub/releases/latest), then install it from the folder it is in:
+
+| System | Command |
+|---|---|
+| Debian 13, Ubuntu 24.04, Linux Mint 22, or newer | `sudo apt install ./denden_*_amd64.deb` |
+| Fedora 45 or newer | `sudo dnf install ./denden-*.x86_64.rpm` |
+| Arch | `sudo pacman -U ./denden-*-x86_64.pkg.tar.zst` |
+
+The packages are for 64-bit Intel and AMD computers. Then open **Denden** from the app launcher. Your logins stay when you remove it.
+
+<details>
+<summary><b>Build it from source</b></summary>
+
+<br>
+
+You need Rust 1.88 or newer and the GTK 4 and WebKitGTK 6 development files. On Debian, Ubuntu and Linux Mint those are
+`sudo apt install dpkg-dev libwebkitgtk-6.0-dev libgtk-4-dev`.
+
+```bash
+git clone https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub.git
+cd Denden-Social_AI_Chat_Hub
+scripts/install.sh           # for your user only, no root; --uninstall removes it
+```
+
+| Command | What it does |
+|---|---|
+| `scripts/package.sh deb` | Builds the Debian package into `dist/`, on a Debian-based system |
+| `scripts/package.sh rpm` | Builds the Fedora package in a Docker container |
+| `scripts/package.sh arch` | Builds the Arch package in a Docker container |
+| `cargo test` | Runs the tests |
+
+On Arch, `makepkg -si` in `packaging/arch` works too. Use a package or `scripts/install.sh`, not both.
+
+</details>
+
+## Good to know
+
 - **Loading:** the last used tab loads first, then every account that may notify you. Other tabs load on first click, then stay loaded.
-- **Links:** links to other websites open in your default browser. A link to another of these sites opens in its tab, if you have that app open here. Login pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
+- **Links:** a link to another of these sites opens in its tab, if you have that app open here. Sign-in pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
 - **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which WebKitGTK does not have, so for them you get a short "3 unread" when the count goes up.
-- **Token Ledger:** built on this computer, without a login. Opening the tab shows the last page at once and rebuilds it in the background when it is over an hour old. Reload rebuilds it now. Nothing runs while you are not looking at it. It needs the build script of the `update-token-ledger-classic` skill in `~/.claude/skills`; without it, there is no such tab.
-- **Look:** dark or light glass. The window is see-through where the desktop blurs what is behind it, and each website is a solid pane in it.
 - **Microphone and camera:** the app asks first. Location and screen sharing are always refused.
 - **Downloads:** saved to your Downloads folder. Existing files are never overwritten.
 - **Closing the window quits the app.** No messages arrive while it is closed.
 - **No voice or video calls.** WebKitGTK does not support them well enough.
 
-| Keys | Action |
-|---|---|
-| Ctrl+1 to Ctrl+9 | Go to a tab |
-| Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
-| Alt+Left | Back |
-| Ctrl+R or F5 | Reload |
-| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom, remembered per account |
-| Ctrl+W | Close a login popup |
-| Ctrl+Q | Quit |
+### Token Ledger
 
-`denden linkedin` opens the app on a given tab, or switches the running one.
+This tab is built on your computer from the usage logs of Claude Code and omp, without a login. Opening it shows the last page
+at once and rebuilds it in the background when it is over an hour old; Reload rebuilds it now. It needs the build script of the
+author's `update-token-ledger-classic` skill in `~/.claude/skills`. Without that script, there is no such tab. The page itself comes from
+[Token-Tracker](https://github.com/TanKaizokuO/Token-Tracker-Agent_Spend_Dashboard).
 
-## Files
+### Where your data is
+
+Denden has no server of its own. What it saves is in your home folder:
 
 | Path | Contents |
 |---|---|
-| `~/.config/denden/settings.ini` | Accounts and their names and choices, last tab, window size, zoom |
-| `~/.config/denden/style.css` | Optional colours; copy names from `data/dark.css` |
-| `~/.cache/token-ledger/` | The last Token Ledger page and its build folder |
 | `~/.local/share/denden/` | Logins and site data; extra accounts are under `accounts/`. Delete it to log out everywhere |
+| `~/.config/denden/settings.ini` | Accounts and their names and choices, last tab, window size, zoom |
+| `~/.config/denden/style.css` | Your own colours, if you make any |
+| `~/.cache/token-ledger/` | The last Token Ledger page and its build folder |
 
-The app follows the desktop's light or dark setting, and so do sites that support it.
+<details>
+<summary><b>Project layout</b></summary>
 
-## Code
+```text
+src/sites.rs      the site list and the rules for where links open; add a site here
+src/accounts.rs   accounts and their names
+src/setup.rs      the start screen
+src/hub.rs        window, tabs, notifications, permissions, downloads
+src/ledger.rs     builds the Token Ledger page
+src/theme.rs      colours, dark and light
+src/store.rs      settings file
+data/             styles, icons and the launcher entry
+packaging/        Fedora and Arch package recipes
+scripts/          install and package scripts
+```
 
-| File | Contents |
-|---|---|
-| `src/sites.rs` | The site list and the rules for where links open. Add a site here |
-| `src/accounts.rs` | Accounts and their names |
-| `src/setup.rs` | The start screen |
-| `src/hub.rs` | Window, tabs, notifications, permissions, downloads |
-| `src/ledger.rs` | Builds the Token Ledger page |
-| `src/theme.rs` | Colours and light/dark |
-| `src/store.rs` | Settings file |
+</details>
 
-Run the tests with `cargo test`.
+## Credits
+
+Built with [gtk-rs](https://gtk-rs.org/) and [WebKitGTK](https://webkitgtk.org/). Denden is an independent project: it shows the
+official websites and is not made or endorsed by WhatsApp, Instagram, LinkedIn, X, Anthropic or Google. Their names belong to them.
 
 ## License
 
-[MIT](LICENSE)
+[PolyForm Noncommercial 1.0.0](LICENSE). You may use, change and share Denden for any noncommercial purpose, such as personal
+use, study or hobby projects. Schools, charities, public research and government bodies may use it too. **Commercial use is not
+allowed.** To ask for a commercial license, use the address below.
+
+Denden 0.1.1 and earlier were published under the MIT license, and those copies keep it.
+
+## Contact
+
+Found a mistake? [Open an issue](https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub/issues) or write to
+[tanishqbhattacharjee22@gmail.com](mailto:tanishqbhattacharjee22@gmail.com).
