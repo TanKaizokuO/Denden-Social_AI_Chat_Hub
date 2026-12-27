@@ -51,7 +51,6 @@ struct Page {
     announced: Cell<u32>,
     last_site_note: Cell<Option<Instant>>,
     notes: RefCell<Vec<webkit::Notification>>,
-    media_allowed: Cell<(bool, bool)>,
 }
 
 pub struct Hub {
@@ -349,6 +348,21 @@ impl Hub {
             }
         });
         self.window.add_action(&action);
+
+        // On and in the menu only while allowed: there to take it back. Only
+        // the site's own question can allow it.
+        for name in ["microphone", "camera"] {
+            let action = gio::SimpleAction::new_stateful(&format!("{name}-{}", page.id), None, &false.to_variant());
+            let (hub, p) = (Rc::downgrade(self), Rc::downgrade(&page));
+            action.connect_activate(move |_, _| {
+                if let (Some(hub), Some(page)) = (hub.upgrade(), p.upgrade()) {
+                    let (mic, camera) = hub.store.media(&page.id);
+                    hub.set_media(&page, (mic && name != "microphone", camera && name != "camera"));
+                }
+            });
+            self.window.add_action(&action);
+        }
+        self.show_media(&page);
         page
     }
 
@@ -356,7 +370,9 @@ impl Hub {
         if self.page().is_some_and(|p| p.id == page.id) {
             self.current.take();
         }
-        self.window.remove_action(&format!("notify-{}", page.id));
+        for name in ["notify", "microphone", "camera"] {
+            self.window.remove_action(&format!("{name}-{}", page.id));
+        }
         self.app.withdraw_notification(&page.id);
         page.menu.unparent();
         self.stack.remove(&page.container);
@@ -403,7 +419,7 @@ impl Hub {
         self.wire_tab(page, &view);
         page.body.add_named(&view, Some("web"));
         page.body.set_visible_child_name("web");
-        view.load_uri(page.site.home);
+        view.load_uri(&self.for_user(page, page.site.home));
         page.view.replace(Some(view));
     }
 
@@ -524,7 +540,7 @@ impl Hub {
         self.page_action(&self.window, "reload-tab", |h, page| h.reload(page));
         self.page_action(&self.window, "home-tab", |h, page| {
             h.show(page);
-            h.load(page, page.site.home);
+            h.load(page, &h.for_user(page, page.site.home));
         });
         // Clicked desktop notifications arrive on the application.
         self.page_action(&self.app, "open-tab", |h, page| {
@@ -603,6 +619,12 @@ impl Hub {
         });
     }
 
+    /// Gemini's plain address opens Google's first account. This one opens the
+    /// account the tab used last.
+    fn for_user(&self, page: &Page, url: &str) -> String {
+        sites::for_google_user(url, self.store.google_user(&page.id))
+    }
+
     fn load(&self, page: &Page, url: &str) {
         if let Some(view) = &*page.view.borrow() {
             page.body.set_visible_child_name("web");
@@ -628,7 +650,7 @@ impl Hub {
                 match page {
                     Some(page) => {
                         self.show(&page);
-                        self.load(&page, url);
+                        self.load(&page, &self.for_user(&page, url));
                     }
                     // The user has not opened that app here.
                     None => self.send_away(Dest::Browser, url),
@@ -731,6 +753,22 @@ impl Hub {
         view.connect_permission_request(move |_, request| {
             hub.upgrade().is_some_and(|h| h.permission(&p, request))
         });
+
+        // Sites look this up first, and show their own request when it is not granted.
+        let (hub, p) = (Rc::downgrade(self), page.clone());
+        view.connect_query_permission_state(move |_, query| {
+            let Some(hub) = hub.upgrade() else { return false };
+            let (mic, camera) = hub.store.media(&p.id);
+            let granted = match query.name().as_deref() {
+                Some("microphone") => mic,
+                Some("camera") => camera,
+                _ => false,
+            };
+            if granted {
+                query.finish(webkit::PermissionState::Granted);
+            }
+            granted
+        });
     }
 
     /// Sites open their login providers in a small window that must be able to
@@ -796,10 +834,15 @@ impl Hub {
             }
         });
 
-        let hub = Rc::downgrade(self);
-        view.connect_uri_notify(move |_| {
+        let (hub, p) = (Rc::downgrade(self), page.clone());
+        view.connect_uri_notify(move |v| {
             if let Some(hub) = hub.upgrade() {
                 hub.update_back();
+                if let Some(user) = v.uri().and_then(|url| sites::google_user(&url))
+                    && user != hub.store.google_user(&p.id)
+                {
+                    hub.store.set_google_user(&p.id, user);
+                }
             }
         });
 
@@ -971,7 +1014,7 @@ impl Hub {
             request.allow();
         } else if let Some(media) = request.downcast_ref::<webkit::UserMediaPermissionRequest>() {
             let (mic, camera) = (media.is_for_audio_device(), media.is_for_video_device());
-            let (mic_ok, camera_ok) = page.media_allowed.get();
+            let (mic_ok, camera_ok) = self.store.media(&page.id);
             if !mic && !camera {
                 request.deny(); // screen sharing
             } else if (!mic || mic_ok) && (!camera || camera_ok) {
@@ -982,14 +1025,18 @@ impl Hub {
                     (true, false) => "microphone",
                     _ => "camera",
                 };
-                let (p, request) = (page.clone(), request.clone());
+                let (hub, p, request) = (Rc::downgrade(self), page.clone(), request.clone());
                 page.ask(
-                    &format!("Let {} use your {what} until you close Denden?", page.label.borrow()),
+                    &format!("Let {} always use your {what}? To undo it, right-click the tab.", page.label.borrow()),
                     ("Don't allow", "Allow"),
                     true,
                     move |yes| {
                         if yes {
-                            p.media_allowed.set((mic_ok || mic, camera_ok || camera));
+                            if let Some(hub) = hub.upgrade() {
+                                // Another question may have been answered since.
+                                let (mic_ok, camera_ok) = hub.store.media(&p.id);
+                                hub.set_media(&p, (mic_ok || mic, camera_ok || camera));
+                            }
                             request.allow();
                         } else {
                             request.deny();
@@ -1001,6 +1048,31 @@ impl Hub {
             request.deny();
         }
         true
+    }
+
+    fn set_media(&self, page: &Page, allowed: (bool, bool)) {
+        self.store.set_media(&page.id, allowed);
+        self.show_media(page);
+        // Taking it back also stops a recording that is running.
+        if let Some(view) = &*page.view.borrow() {
+            if !allowed.0 {
+                view.set_microphone_capture_state(webkit::MediaCaptureState::None);
+            }
+            if !allowed.1 {
+                view.set_camera_capture_state(webkit::MediaCaptureState::None);
+            }
+        }
+    }
+
+    fn show_media(&self, page: &Page) {
+        let (mic, camera) = self.store.media(&page.id);
+        for (name, on) in [("microphone", mic), ("camera", camera)] {
+            let action = self.window.lookup_action(&format!("{name}-{}", page.id));
+            if let Some(action) = action.and_downcast::<gio::SimpleAction>() {
+                action.set_state(&on.to_variant());
+                action.set_enabled(on);
+            }
+        }
     }
 
     // ---- Session: icons, permissions known at start, downloads --------------------
@@ -1167,6 +1239,11 @@ impl Page {
         let first = gio::Menu::new();
         if !site.local {
             first.append(Some("Notifications"), Some(&format!("win.notify-{}", account.id)));
+            for (label, name) in [("Microphone", "microphone"), ("Camera", "camera")] {
+                let item = gio::MenuItem::new(Some(label), Some(&format!("win.{name}-{}", account.id)));
+                item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+                first.append_item(&item);
+            }
         }
         let rest = gio::Menu::new();
         for (label, action) in [("Reload", "reload-tab"), ("Home page", "home-tab")] {
@@ -1237,7 +1314,6 @@ impl Page {
             announced: Cell::default(),
             last_site_note: Cell::default(),
             notes: RefCell::default(),
-            media_allowed: Cell::default(),
         }
     }
 

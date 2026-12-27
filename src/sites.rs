@@ -174,6 +174,32 @@ fn is_facebook_login(path: &str) -> bool {
         .any(|p| path.starts_with(p))
 }
 
+const GEMINI: &str = "https://gemini.google.com/";
+
+/// Whether `rest` of an address starts with Gemini's own page, not "apple".
+fn is_gemini_app(rest: &str) -> bool {
+    rest.strip_prefix("app").is_some_and(|r| r.is_empty() || r.starts_with(['/', '?', '#']))
+}
+
+/// Google numbers the accounts signed in to one profile. Gemini has the number
+/// in its address: /u/1/app is the second one, and plain /app the first.
+/// `None` when the address does not tell.
+pub fn google_user(url: &str) -> Option<u32> {
+    let rest = url.strip_prefix(GEMINI)?;
+    match rest.strip_prefix("u/") {
+        Some(r) => r.split(['/', '?', '#']).next()?.parse().ok().filter(|n| *n < 100),
+        None => is_gemini_app(rest).then_some(0),
+    }
+}
+
+/// The same address for that Google account, if it does not name one itself.
+pub fn for_google_user(url: &str, user: u32) -> String {
+    match url.strip_prefix(GEMINI) {
+        Some(rest) if user > 0 && is_gemini_app(rest) => format!("{GEMINI}u/{user}/{rest}"),
+        _ => url.into(),
+    }
+}
+
 /// Unread count from a page title: "(3) WhatsApp" is 3, "(99+) Feed" is 99.
 pub fn unread(title: &str) -> u32 {
     title
@@ -278,6 +304,31 @@ mod tests {
         assert_eq!(go("whatsapp", "blob:https://web.whatsapp.com/1-2"), Dest::Here);
         assert_eq!(go("x", "about:blank"), Dest::Here);
         assert_eq!(go("x", ""), Dest::Here);
+    }
+
+    #[test]
+    fn gemini_keeps_its_google_account() {
+        assert_eq!(google_user("https://gemini.google.com/u/1/app?pli=1"), Some(1));
+        assert_eq!(google_user("https://gemini.google.com/u/2/app/abc"), Some(2));
+        assert_eq!(google_user("https://gemini.google.com/app/abc"), Some(0));
+        for unclear in [
+            "https://gemini.google.com/share/abc",
+            "https://gemini.google.com/apple",
+            "https://gemini.google.com/u/x/app",
+            "https://accounts.google.com/u/1/app",
+            "https://claude.ai/new",
+            "",
+        ] {
+            assert_eq!(google_user(unclear), None, "{unclear}");
+        }
+
+        let home = SITES[index_of("gemini").unwrap()].home;
+        assert_eq!(for_google_user(home, 0), home);
+        assert_eq!(for_google_user(home, 1), "https://gemini.google.com/u/1/app");
+        assert_eq!(for_google_user("https://gemini.google.com/app/abc", 1), "https://gemini.google.com/u/1/app/abc");
+        for same in ["https://gemini.google.com/u/0/app", "https://gemini.google.com/share/a", "https://claude.ai/new"] {
+            assert_eq!(for_google_user(same, 1), same);
+        }
     }
 
     #[test]

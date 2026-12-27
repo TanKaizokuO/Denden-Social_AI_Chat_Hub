@@ -134,6 +134,27 @@ impl Store {
         self.change(|f| f.set_boolean(id, "notify", on));
     }
 
+    /// Whether the account may use the microphone and the camera without asking.
+    pub fn media(&self, id: &str) -> (bool, bool) {
+        let f = self.file.borrow();
+        let get = |key| f.boolean(id, key).unwrap_or(false);
+        (get("microphone"), get("camera"))
+    }
+    pub fn set_media(&self, id: &str, (mic, camera): (bool, bool)) {
+        self.change(|f| {
+            f.set_boolean(id, "microphone", mic);
+            f.set_boolean(id, "camera", camera);
+        });
+    }
+
+    /// Which of the Google accounts signed in to this profile the tab uses.
+    pub fn google_user(&self, id: &str) -> u32 {
+        self.file.borrow().integer(id, "google_user").ok().and_then(|n| n.try_into().ok()).unwrap_or(0)
+    }
+    pub fn set_google_user(&self, id: &str, user: u32) {
+        self.change(|f| f.set_integer(id, "google_user", user as i32));
+    }
+
     pub fn zoom(&self, site: &str) -> f64 {
         self.file.borrow().double(site, "zoom").ok().filter(|z| z.is_finite()).unwrap_or(1.0).clamp(0.5, 3.0)
     }

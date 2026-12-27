@@ -159,7 +159,8 @@ On Arch, `makepkg -si` in `packaging/arch` works too. Use a package or `scripts/
 - **Loading:** the last used tab loads first, then every account that may notify you. Other tabs load on first click, then stay loaded.
 - **Links:** a link to another of these sites opens in its tab, if you have that app open here. Sign-in pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
 - **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which WebKitGTK does not have, so for them you get a short "3 unread" when the count goes up.
-- **Microphone and camera:** the app asks first. Location and screen sharing are always refused.
+- **Microphone and camera:** the app asks once per account and remembers when you allow it. To take it back, right-click the tab and switch it off. Location and screen sharing are always refused.
+- **Gemini with several Google accounts:** the tab opens with the account you used last.
 - **Downloads:** saved to your Downloads folder. Existing files are never overwritten.
 - **Closing the window quits the app.** No messages arrive while it is closed.
 - **No voice or video calls.** WebKitGTK does not support them well enough.
@@ -178,7 +179,7 @@ Denden has no server of its own. What it saves is in your home folder:
 | Path | Contents |
 |---|---|
 | `~/.local/share/denden/` | Logins and site data; extra accounts are under `accounts/`. Delete it to log out everywhere |
-| `~/.config/denden/settings.ini` | Accounts and their names and choices, last tab, window size, zoom |
+| `~/.config/denden/settings.ini` | Accounts and their names and choices, microphone and camera permissions, Google account used in Gemini, last tab, window size, zoom |
 | `~/.config/denden/style.css` | Your own colours, if you make any |
 | `~/.cache/token-ledger/` | The last Token Ledger page and its build folder |
 
