@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.TanKaizokuO.Denden</id>
+  <name>Denden</name>
+  <summary>WhatsApp, Instagram, LinkedIn, X, Claude and Gemini in one window</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.tankaizokuo"><name>TanKaizokuO</name></developer>
+  <description>
+    <p>Denden keeps your chat and social websites as tabs in one window. Every account has its own name, login, unread count and notification choice. Links to other websites open in your normal browser.</p>
+  </description>
+  <launchable type="desktop-id">io.github.TanKaizokuO.Denden.desktop</launchable>
+  <url type="homepage">https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub</url>
+  <url type="bugtracker">https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub/issues</url>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.1.0" date="2026-12-27"/>
+  </releases>
+</component>

@@ -2,6 +2,7 @@
 
 use crate::{
     accounts::{Account, site_of},
+    ledger,
     sites::{SITES, Site},
 };
 use gtk4::glib::{self, KeyFile, KeyFileFlags};
@@ -13,7 +14,11 @@ pub struct Store {
 }
 
 pub fn config_dir() -> PathBuf {
-    glib::user_config_dir().join("social-hub")
+    glib::user_config_dir().join("denden")
+}
+
+fn is_offered(site: &Site) -> bool {
+    !site.local || ledger::available()
 }
 
 impl Store {
@@ -23,7 +28,7 @@ impl Store {
         if path.exists()
             && let Err(e) = file.load_from_file(&path, KeyFileFlags::NONE)
         {
-            eprintln!("social-hub: ignoring unreadable {}: {e}", path.display());
+            eprintln!("denden: ignoring unreadable {}: {e}", path.display());
         }
         Self { file: RefCell::new(file), path }
     }
@@ -34,7 +39,7 @@ impl Store {
             .map_err(|e| e.to_string())
             .and_then(|()| self.file.borrow().save_to_file(&self.path).map_err(|e| e.to_string()));
         if let Err(e) = saved {
-            eprintln!("social-hub: could not save settings: {e}");
+            eprintln!("denden: could not save settings: {e}");
         }
     }
 
@@ -70,13 +75,13 @@ impl Store {
                 notify: f.boolean(id, "notify").unwrap_or(false),
             })
         });
-        let mut accounts: Vec<_> = accounts.collect();
+        let mut accounts: Vec<_> = accounts.filter(|a| is_offered(a.site)).collect();
         if accounts.is_empty() {
             return None;
         }
         // A site the user switched off is still listed. One that is not listed
         // came with a newer version, so show it.
-        for site in SITES {
+        for site in SITES.iter().filter(|s| is_offered(s)) {
             if !accounts.iter().any(|a| a.id == site.id) {
                 accounts.push(Account::first(site));
             }
@@ -89,7 +94,7 @@ impl Store {
     pub fn suggested_accounts(&self) -> Vec<Account> {
         let f = self.file.borrow();
         let known = |s: &Site| f.boolean(s.id, "notify").unwrap_or(s.suggest_notify);
-        SITES.iter().map(|s| Account { notify: known(s), ..Account::first(s) }).collect()
+        SITES.iter().filter(|s| is_offered(s)).map(|s| Account { notify: known(s), ..Account::first(s) }).collect()
     }
 
     /// The number for the next extra account. It only ever goes up.

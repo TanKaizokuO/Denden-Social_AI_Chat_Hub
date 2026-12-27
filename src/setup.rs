@@ -78,7 +78,7 @@ impl Setup {
             .css_classes(["setup"])
             .build();
         let (title, text) = if first_time {
-            ("Welcome to Social Hub", "Choose the apps you want to open and which of them may notify you.")
+            ("Welcome to Denden", "Choose the apps you want to open and which of them may notify you.")
         } else {
             ("Apps and accounts", "An app you switch off keeps its login. Its tab is only hidden.")
         };

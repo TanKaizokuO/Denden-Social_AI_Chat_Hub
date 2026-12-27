@@ -1,5 +1,5 @@
 //! Colours. The built-in dark or light palette follows the desktop's setting;
-//! ~/.config/social-hub/style.css, when present, can redefine any colour.
+//! ~/.config/denden/style.css, when present, can redefine any colour.
 
 use crate::store::config_dir;
 use gtk4::{self as gtk, CssProvider, gdk, gio, prelude::*};

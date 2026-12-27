@@ -9,10 +9,10 @@ mod theme;
 use gtk4::{self as gtk, gio, glib, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
-pub const APP_ID: &str = "io.github.TanKaizokuO.SocialHub";
+pub const APP_ID: &str = "io.github.TanKaizokuO.Denden";
 
 fn main() -> glib::ExitCode {
-    glib::set_application_name("Social Hub");
+    glib::set_application_name("Denden");
     let app = gtk::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -24,7 +24,7 @@ fn main() -> glib::ExitCode {
         let wanted = cmd.arguments().get(1).map(|a| a.to_string_lossy().to_lowercase());
         if wanted.as_deref().is_some_and(|id| accounts::site_of(id).is_none()) {
             let ids: Vec<_> = sites::SITES.iter().map(|s| s.id).collect();
-            eprintln!("usage: social-hub [{}]", ids.join("|"));
+            eprintln!("usage: denden [{}]", ids.join("|"));
             return glib::ExitCode::FAILURE;
         }
         let hub = hub.borrow_mut().get_or_insert_with(|| hub::Hub::new(app, wanted.clone())).clone();

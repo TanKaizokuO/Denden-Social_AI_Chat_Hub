@@ -1,0 +1,36 @@
+# Maintainer: TanKaizokuO <https://github.com/TanKaizokuO>
+pkgname=denden
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one window'
+arch=('x86_64' 'aarch64')
+_repo=Denden-Social_AI_Chat_Hub
+url="https://github.com/TanKaizokuO/$_repo"
+license=('MIT')
+depends=('gtk4' 'webkitgtk-6.0' 'glib2' 'glibc' 'libgcc' 'hicolor-icon-theme')
+makedepends=('cargo')
+optdepends=('gst-plugins-good: voice notes and video' 'gst-libav: more audio and video formats')
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$_repo-$pkgver"
+  cargo fetch --locked
+}
+
+build() {
+  cd "$_repo-$pkgver"
+  CARGO_TARGET_DIR=target cargo build --release --frozen
+}
+
+check() {
+  cd "$_repo-$pkgver"
+  CARGO_TARGET_DIR=target cargo test --release --frozen
+}
+
+package() {
+  cd "$_repo-$pkgver"
+  scripts/stage.sh "$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

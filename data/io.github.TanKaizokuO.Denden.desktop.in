@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Social Hub
+Name=Denden
 Comment=WhatsApp, Instagram, LinkedIn, X, Claude and Gemini in one window
 Exec=@BIN@
-Icon=io.github.TanKaizokuO.SocialHub
+Icon=io.github.TanKaizokuO.Denden
 Terminal=false
 Categories=Network;InstantMessaging;
 Keywords=whatsapp;instagram;linkedin;twitter;x;claude;gemini;tokens;chat;social;
-StartupWMClass=io.github.TanKaizokuO.SocialHub
+StartupWMClass=io.github.TanKaizokuO.Denden

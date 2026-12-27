@@ -1,4 +1,4 @@
-# Working on Social Hub
+# Working on Denden
 
 Read `README.md` first: it describes what the app does and which file holds what. Update it when behaviour changes.
 
@@ -9,6 +9,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build
 scripts/install.sh      # release build into ~/.local
+scripts/package.sh all  # .deb, .rpm and Arch packages into dist/
 ```
 
 All three cargo commands must pass before a commit.
@@ -27,7 +28,7 @@ All three cargo commands must pass before a commit.
 ## Accounts and saved logins
 
 - An account's id never changes and is never reused. Its name is only a label.
-- The first account of every site has the site's id and uses the shared profile in `~/.local/share/social-hub`. Do not move that profile: existing logins are in it.
+- The first account of every site has the site's id and uses the shared profile in `~/.local/share/denden`. Do not move that profile: existing logins are in it.
 - Extra accounts (`whatsapp-2`) have their own profile under `accounts/<id>`.
 - Only ids in the `removed` setting may have their folder deleted. Never delete a folder because its id is missing from the list.
 - Keep reading old `settings.ini` files. One without an `[accounts]` section means the start screen has to be shown.
@@ -40,4 +41,4 @@ All three cargo commands must pass before a commit.
 
 ## Testing by hand
 
-Unit tests cover links, names and unread counts, not the window. For window changes, run `target/debug/social-hub` with its own `HOME`, `XDG_*` folders and D-Bus session. Otherwise it uses the real logins, or hands over to the app that is already running.
+Unit tests cover links, names and unread counts, not the window. For window changes, run `target/debug/denden` with its own `HOME`, `XDG_*` folders and D-Bus session. Otherwise it uses the real logins, or hands over to the app that is already running.

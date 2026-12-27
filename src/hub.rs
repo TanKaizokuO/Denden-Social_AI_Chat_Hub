@@ -92,7 +92,7 @@ impl Hub {
         let (width, height) = store.window_size();
         let window = gtk::ApplicationWindow::builder()
             .application(app)
-            .title("Social Hub")
+            .title("Denden")
             .icon_name(crate::APP_ID)
             .default_width(width)
             .default_height(height)
@@ -242,7 +242,7 @@ impl Hub {
         if self.store.last_tab().as_deref() != Some(&page.id) {
             self.store.set_last_tab(&page.id);
         }
-        self.window.set_title(Some(&format!("{} - Social Hub", page.label.borrow())));
+        self.window.set_title(Some(&format!("{} - Denden", page.label.borrow())));
         if let Some(viewport) = self.tabs.parent().and_downcast::<gtk::Viewport>() {
             viewport.scroll_to(&page.tab, None);
         }
@@ -287,7 +287,7 @@ impl Hub {
         );
         self.stack.add_named(setup.widget(), Some("setup"));
         self.stack.set_visible_child_name("setup");
-        self.window.set_title(Some("Social Hub"));
+        self.window.set_title(Some("Denden"));
         setup.focus();
         self.setup.replace(Some(setup));
     }
@@ -416,7 +416,7 @@ impl Hub {
                 gtk::FileLauncher::new(Some(&gio::File::for_path(path)))
                     .launch(Some(&hub.window), gio::Cancellable::NONE, |r| {
                         if let Err(e) = r {
-                            eprintln!("social-hub: could not open file: {e}");
+                            eprintln!("denden: could not open file: {e}");
                         }
                     });
             }
@@ -638,11 +638,11 @@ impl Hub {
                 gio::AppInfo::launch_default_for_uri_async(
                     url, Some(&context), gio::Cancellable::NONE, |r| {
                         if let Err(e) = r {
-                            eprintln!("social-hub: could not open the browser: {e}");
+                            eprintln!("denden: could not open the browser: {e}");
                         }
                     });
             }
-            Dest::Blocked => eprintln!("social-hub: blocked a link this app cannot open"),
+            Dest::Blocked => eprintln!("denden: blocked a link this app cannot open"),
             Dest::Here | Dest::Login => {}
         }
     }
@@ -983,7 +983,7 @@ impl Hub {
                 };
                 let (p, request) = (page.clone(), request.clone());
                 page.ask(
-                    &format!("Let {} use your {what} until you close Social Hub?", page.label.borrow()),
+                    &format!("Let {} use your {what} until you close Denden?", page.label.borrow()),
                     ("Don't allow", "Allow"),
                     true,
                     move |yes| {
@@ -1075,7 +1075,7 @@ impl Hub {
             let folder = glib::user_special_dir(glib::UserDirectory::Downloads)
                 .unwrap_or_else(|| glib::home_dir().join("Downloads"));
             if let Err(e) = std::fs::create_dir_all(&folder) {
-                eprintln!("social-hub: {}: {e}", folder.display());
+                eprintln!("denden: {}: {e}", folder.display());
             }
             // Two downloads can start before either file exists on disk.
             let mut busy = hub.downloading.borrow_mut();
@@ -1313,7 +1313,7 @@ impl Page {
 /// A profile kept between runs: the shared one for "", else the account's own.
 fn open_session(account: &str) -> webkit::NetworkSession {
     let (data, cache) = profile_folders(account);
-    make_private(&glib::user_data_dir().join("social-hub"));
+    make_private(&glib::user_data_dir().join("denden"));
     make_private(&data);
     let session = webkit::NetworkSession::new(data.to_str(), cache.to_str());
     if let (Some(cookies), Some(file)) = (session.cookie_manager(), data.join("cookies.sqlite").to_str()) {
@@ -1328,7 +1328,7 @@ fn open_session(account: &str) -> webkit::NetworkSession {
 
 fn profile_folders(account: &str) -> (PathBuf, PathBuf) {
     let folder = |base: PathBuf| {
-        let base = base.join("social-hub");
+        let base = base.join("denden");
         if account.is_empty() { base } else { base.join("accounts").join(account) }
     };
     (folder(glib::user_data_dir()), folder(glib::user_cache_dir()))
@@ -1344,7 +1344,7 @@ pub fn delete_removed(store: &Store) -> bool {
             if let Err(e) = std::fs::remove_dir_all(&folder)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
-                eprintln!("social-hub: could not delete {}: {e}", folder.display());
+                eprintln!("denden: could not delete {}: {e}", folder.display());
                 all_gone = false;
             }
         }
@@ -1358,7 +1358,7 @@ fn make_private(folder: &Path) {
     let done = std::fs::create_dir_all(folder)
         .and_then(|()| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)));
     if let Err(e) = done {
-        eprintln!("social-hub: {}: {e}", folder.display());
+        eprintln!("denden: {}: {e}", folder.display());
     }
 }
 

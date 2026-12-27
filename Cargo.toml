@@ -1,5 +1,5 @@
 [package]
-name = "social-hub"
+name = "denden"
 version = "0.1.0"
 edition = "2024"
 description = "WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one Linux window"

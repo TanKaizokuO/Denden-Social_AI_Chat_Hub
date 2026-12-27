@@ -25,6 +25,11 @@ fn folder() -> PathBuf {
     glib::user_cache_dir().join("token-ledger")
 }
 
+/// Without the build script there is nothing to show, so there is no tab either.
+pub fn available() -> bool {
+    glib::home_dir().join(SCRIPT).exists()
+}
+
 /// The last page that was built completely.
 pub fn page() -> PathBuf {
     folder().join("page.html")
