@@ -1,7 +1,7 @@
 //! The Token Ledger tab: a page built on this computer from the usage logs of
 //! Claude Code and omp. Nothing runs until the tab is looked at.
 
-use gtk4::{gio, glib};
+use gtk4::{gdk, gio, glib};
 use std::{
     cell::Cell,
     ffi::OsStr,
@@ -23,6 +23,11 @@ pub struct Ledger {
 
 fn folder() -> PathBuf {
     glib::user_cache_dir().join("token-ledger")
+}
+
+/// The tab's icon: data/token-ledger.svg at 48px, enough for 16 and 20px on sharp screens.
+pub fn icon() -> Option<gdk::Texture> {
+    gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!("../data/token-ledger.png"))).ok()
 }
 
 /// Without the build script there is nothing to show, so there is no tab either.

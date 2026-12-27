@@ -136,7 +136,8 @@ impl Hub {
         root.append(&overlay);
         window.set_child(Some(&root));
 
-        let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        // Every tab is as wide as the widest one.
+        let tabs = gtk::Box::builder().spacing(4).homogeneous(true).build();
         let scroller = gtk::ScrolledWindow::builder()
             .child(&tabs)
             .hscrollbar_policy(gtk::PolicyType::External)
@@ -162,7 +163,7 @@ impl Hub {
             current: RefCell::default(),
             setup: RefCell::default(),
             sessions: RefCell::default(),
-            icons: Rc::default(),
+            icons: Rc::new(RefCell::new(local_icons())),
             settings: web_settings(),
             downloading: RefCell::default(),
             store,
@@ -776,7 +777,7 @@ impl Hub {
     fn wire_tab(self: &Rc<Self>, page: &Rc<Page>, view: &webkit::WebView) {
         let (p, icons) = (page.clone(), self.icons.clone());
         view.connect_favicon_notify(move |v| {
-            if let Some(icon) = v.favicon() {
+            if let Some(icon) = v.favicon().filter(|_| !p.site.local) {
                 p.set_icon(Some(&icon));
                 icons.borrow_mut().insert(p.site.id, icon);
             }
@@ -1148,7 +1149,7 @@ impl Page {
             .valign(gtk::Align::Center)
             .visible(false)
             .build();
-        let content = gtk::Box::builder().spacing(8).build();
+        let content = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
         content.append(&icon);
         let tab_label = gtk::Label::builder()
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -1159,6 +1160,7 @@ impl Page {
         content.append(&badge);
         let tab = gtk::ToggleButton::builder()
             .child(&content)
+            .width_request(96) // names stay readable; tabs that do not fit scroll
             .focus_on_click(false)
             .build();
 
@@ -1360,6 +1362,11 @@ fn make_private(folder: &Path) {
     if let Err(e) = done {
         eprintln!("denden: {}: {e}", folder.display());
     }
+}
+
+/// Local pages have their icon built in; websites bring their own.
+fn local_icons() -> HashMap<&'static str, gdk::Texture> {
+    SITES.iter().filter(|s| s.local).filter_map(|s| Some((s.id, ledger::icon()?))).collect()
 }
 
 /// WebKit cannot show SVG tab icons. Where a page offers only those (LinkedIn),

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Token Ledger</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A3350"/>
+      <stop offset="1" stop-color="#12162A"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#g)"/>
+  <!-- An accountant's T-account, which is also the T of Token: tokens in on the left, tokens out
+       on the right. Everything sits on an 8-unit grid, so it stays sharp at 16px. -->
+  <path d="M32 24h64a8 8 0 0 1 0 16H72v56a8 8 0 0 1-16 0V40H32a8 8 0 0 1 0-16z" fill="#ECEFF5"/>
+  <g fill="#5AD8E6">
+    <rect x="24" y="56" width="24" height="16" rx="8"/>
+    <rect x="24" y="80" width="24" height="16" rx="8"/>
+  </g>
+  <g fill="#ED4ABF">
+    <rect x="80" y="56" width="24" height="16" rx="8"/>
+    <rect x="80" y="80" width="16" height="16" rx="8"/>
+  </g>
+</svg>
