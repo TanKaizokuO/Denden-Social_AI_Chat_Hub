@@ -1,5 +1,5 @@
 //! The fixed list of sites, and the rules for where a link may open.
-//! To add a site (Reddit, say), add one entry to `SITES`. Nothing else changes.
+//! To add a site, add one entry to `SITES`. Nothing else changes.
 
 use gtk4::glib::{Uri, UriFlags};
 
@@ -14,6 +14,8 @@ pub struct Site {
     pub login_hosts: &'static [&'static str],
     /// Whether the start screen suggests notifications.
     pub suggest_notify: bool,
+    /// Built on this computer: no login, so no accounts and no notifications.
+    pub local: bool,
 }
 
 const GOOGLE: &str = "accounts.google.com";
@@ -30,6 +32,7 @@ pub static SITES: &[Site] = &[
         domains: &["web.whatsapp.com"],
         login_hosts: &[],
         suggest_notify: true,
+        local: false,
     },
     Site {
         id: "instagram",
@@ -38,6 +41,7 @@ pub static SITES: &[Site] = &[
         domains: &["instagram.com"],
         login_hosts: &["www.facebook.com", "m.facebook.com", "facebook.com"],
         suggest_notify: false,
+        local: false,
     },
     Site {
         id: "linkedin",
@@ -49,6 +53,7 @@ pub static SITES: &[Site] = &[
             "login.live.com", "login.microsoftonline.com",
         ],
         suggest_notify: false,
+        local: false,
     },
     Site {
         id: "x",
@@ -57,8 +62,39 @@ pub static SITES: &[Site] = &[
         domains: &["x.com", "twitter.com"],
         login_hosts: &[GOOGLE, GOOGLE_IN, YOUTUBE, APPLE, APPLE_NEW],
         suggest_notify: false,
+        local: false,
+    },
+    Site {
+        id: "claude",
+        name: "Claude",
+        home: "https://claude.ai/new",
+        domains: &["claude.ai"],
+        login_hosts: &[GOOGLE, GOOGLE_IN, YOUTUBE, APPLE, APPLE_NEW],
+        suggest_notify: false,
+        local: false,
+    },
+    Site {
+        id: "gemini",
+        name: "Gemini",
+        home: "https://gemini.google.com/app",
+        domains: &["gemini.google.com"],
+        login_hosts: &[GOOGLE, GOOGLE_IN, YOUTUBE],
+        suggest_notify: false,
+        local: false,
+    },
+    Site {
+        id: "ledger",
+        name: "Token Ledger",
+        home: "token-ledger://page/",
+        domains: &[],
+        login_hosts: &[],
+        suggest_notify: false,
+        local: true,
     },
 ];
+
+/// The scheme of `ledger`'s address. Only its own tab is ever served.
+pub const LEDGER_SCHEME: &str = "token-ledger";
 
 /// Where a URL should open.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -78,6 +114,9 @@ pub enum Dest {
 pub fn classify(from: &Site, url: &str) -> Dest {
     // Chromium-style "about:blank" popups start with an empty address.
     if url.is_empty() {
+        return Dest::Here;
+    }
+    if from.local && url.starts_with(from.home) {
         return Dest::Here;
     }
     let Ok(uri) = Uri::parse(url, UriFlags::PARSE_RELAXED | UriFlags::ENCODED) else {
@@ -225,12 +264,17 @@ mod tests {
         assert_eq!(go("instagram", "https://www.facebook.com/login.php"), Dest::Login);
         assert_eq!(go("instagram", "https://www.facebook.com/some.page"), Dest::Browser);
         assert_eq!(go("whatsapp", "https://accounts.google.com/"), Dest::Browser);
+        assert_eq!(go("claude", "https://accounts.google.com/o/oauth2/v2/auth"), Dest::Login);
+        assert_eq!(go("gemini", "https://accounts.google.com/ServiceLogin"), Dest::Login);
+        assert_eq!(go("gemini", "https://www.google.com/search?q=a"), Dest::Browser);
+        assert_eq!(go("ledger", "https://claude.ai/new"), Dest::Tab(index_of("claude").unwrap()));
     }
 
     #[test]
     fn odd_schemes_are_blocked() {
         assert_eq!(go("x", "file:///etc/passwd"), Dest::Blocked);
         assert_eq!(go("x", "intent://foo"), Dest::Blocked);
+        assert_eq!(go("claude", "token-ledger://page/"), Dest::Blocked);
         assert_eq!(go("whatsapp", "blob:https://web.whatsapp.com/1-2"), Dest::Here);
         assert_eq!(go("x", "about:blank"), Dest::Here);
         assert_eq!(go("x", ""), Dest::Here);

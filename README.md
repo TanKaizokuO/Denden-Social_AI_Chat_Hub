@@ -1,8 +1,8 @@
 # Social Hub
 
-WhatsApp, Instagram, LinkedIn and X as tabs in one Linux window. Written in Rust with GTK 4 and WebKitGTK 6.
+WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one Linux window, plus a Token Ledger tab with your own Claude Code and omp usage. Written in Rust with GTK 4 and WebKitGTK 6.
 
-It opens those four sites and nothing else. There is no address bar.
+It opens those and nothing else. There is no address bar.
 
 ## Install
 
@@ -20,8 +20,10 @@ Then open **Social Hub** from the app launcher. `scripts/install.sh --uninstall`
 - **First start:** you choose which apps to open and which may notify you. The **+** button brings that screen back. An app you switch off keeps its login.
 - **Several accounts:** add as many accounts of an app as you like. Each has its own tab, name ("WhatsApp Personal", "WhatsApp Business"), login, unread count and notification choice. Removing one deletes its saved login from the computer.
 - **Loading:** the last used tab loads first, then every account that may notify you. Other tabs load on first click, then stay loaded.
-- **Links:** links to other websites open in your default browser. A link to another of the four sites opens in its tab, if you have that app open here. Login pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
+- **Links:** links to other websites open in your default browser. A link to another of these sites opens in its tab, if you have that app open here. Login pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
 - **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which WebKitGTK does not have, so for them you get a short "3 unread" when the count goes up.
+- **Token Ledger:** built on this computer, without a login. Opening the tab shows the last page at once and rebuilds it in the background when it is over an hour old. Reload rebuilds it now. Nothing runs while you are not looking at it. It needs the build script of the `update-token-ledger-classic` skill in `~/.claude/skills`.
+- **Look:** dark or light glass. The window is see-through where the desktop blurs what is behind it, and each website is a solid pane in it.
 - **Microphone and camera:** the app asks first. Location and screen sharing are always refused.
 - **Downloads:** saved to your Downloads folder. Existing files are never overwritten.
 - **Closing the window quits the app.** No messages arrive while it is closed.
@@ -45,6 +47,7 @@ Then open **Social Hub** from the app launcher. `scripts/install.sh --uninstall`
 |---|---|
 | `~/.config/social-hub/settings.ini` | Accounts and their names and choices, last tab, window size, zoom |
 | `~/.config/social-hub/style.css` | Optional colours; copy names from `data/dark.css` |
+| `~/.cache/token-ledger/` | The last Token Ledger page and its build folder |
 | `~/.local/share/social-hub/` | Logins and site data; extra accounts are under `accounts/`. Delete it to log out everywhere |
 
 The app follows the desktop's light or dark setting, and so do sites that support it.
@@ -57,6 +60,7 @@ The app follows the desktop's light or dark setting, and so do sites that suppor
 | `src/accounts.rs` | Accounts and their names |
 | `src/setup.rs` | The start screen |
 | `src/hub.rs` | Window, tabs, notifications, permissions, downloads |
+| `src/ledger.rs` | Builds the Token Ledger page |
 | `src/theme.rs` | Colours and light/dark |
 | `src/store.rs` | Settings file |
 

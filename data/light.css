@@ -8,3 +8,5 @@
 @define-color hub_badge #2B3346;
 @define-color hub_badge_fg #FFFFFF;
 @define-color hub_popover #F3F5F9;
+@define-color hub_card rgba(255, 255, 255, 0.45);
+@define-color hub_rim rgba(255, 255, 255, 0.60);

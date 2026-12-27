@@ -70,7 +70,18 @@ impl Store {
                 notify: f.boolean(id, "notify").unwrap_or(false),
             })
         });
-        Some(accounts.collect::<Vec<_>>()).filter(|a| !a.is_empty())
+        let mut accounts: Vec<_> = accounts.collect();
+        if accounts.is_empty() {
+            return None;
+        }
+        // A site the user switched off is still listed. One that is not listed
+        // came with a newer version, so show it.
+        for site in SITES {
+            if !accounts.iter().any(|a| a.id == site.id) {
+                accounts.push(Account::first(site));
+            }
+        }
+        Some(accounts)
     }
 
     /// What the start screen shows the first time. Keeps notification choices

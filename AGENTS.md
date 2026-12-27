@@ -15,10 +15,13 @@ All three cargo commands must pass before a commit.
 
 ## Decisions to keep
 
-- Only the listed sites, and no address bar. Reddit may be added later, nothing else.
+- Only the listed sites, and no address bar. The owner added Claude, Gemini and the Token Ledger on 2026-12-27; Reddit may come later. Do not suggest more.
+- The Token Ledger is a local page (`Site::local`): no accounts, no name, no notifications. It is built only while its tab is in use, never on a timer, and only its own tab may load its address.
+- A site missing from the saved list came with a newer version and gets a tab. One the user switched off is in the list with `open=false`.
 - Links to other websites open in the default browser. Only login pages may open inside.
 - Closing the window quits. No tray icon, no autostart.
 - No voice or video calls.
+- Dark glass: the window carries one see-through tint, everything on it is clear or a thin veil, and each website is a solid rounded pane. Websites are never made transparent. How see-through the tint is belongs in the user's `style.css`; the built-in one is nearly solid, because not every desktop blurs what is behind a window.
 - Colours are neutral. No accent-coloured fills. Every colour is a `hub_*` name defined in both `data/dark.css` and `data/light.css`.
 
 ## Accounts and saved logins

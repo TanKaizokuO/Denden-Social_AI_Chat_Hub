@@ -2,6 +2,7 @@
 
 use crate::{
     accounts::Account,
+    ledger::{self, Ledger},
     setup::Setup,
     sites::{self, Dest, SITES, Site},
     store::Store,
@@ -40,6 +41,7 @@ struct Page {
     body: gtk::Stack,
     status_title: gtk::Label,
     status_text: gtk::Label,
+    retry: gtk::Button,
     view: RefCell<Option<webkit::WebView>>,
     loaded_at: Cell<Option<Instant>>,
     /// Address that failed to load. Reloading would do nothing, so load it again.
@@ -74,6 +76,7 @@ pub struct Hub {
     downloading: RefCell<HashSet<PathBuf>>,
     store: Store,
     theme: Theme,
+    ledger: Ledger,
 }
 
 impl Hub {
@@ -164,6 +167,7 @@ impl Hub {
             downloading: RefCell::default(),
             store,
             theme,
+            ledger: Ledger::default(),
         });
         hub.set_up_web_context();
         hub.set_up_actions();
@@ -243,6 +247,9 @@ impl Hub {
             viewport.scroll_to(&page.tab, None);
         }
         self.open(page);
+        if page.site.local {
+            self.update_ledger(page, false);
+        }
         self.update_back();
         self.mark_seen();
         if let Some(view) = &*page.view.borrow() {
@@ -376,7 +383,7 @@ impl Hub {
 
     /// Creates the web view the first time a tab is needed.
     fn open(self: &Rc<Self>, page: &Rc<Page>) {
-        if page.view.borrow().is_some() {
+        if page.view.borrow().is_some() || (page.site.local && !ledger::page().exists()) {
             return;
         }
         let view = webkit::WebView::builder()
@@ -387,6 +394,9 @@ impl Hub {
             .vexpand(true)
             .hexpand(true)
             .build();
+        // Clips the website to the pane's rounded corners.
+        view.add_css_class("site");
+        view.set_overflow(gtk::Overflow::Hidden);
         view.set_background_color(&self.theme.page_background());
         self.wire(page, &view, None);
         self.wire_tab(page, &view);
@@ -416,8 +426,10 @@ impl Hub {
 
         let hub = Rc::downgrade(self);
         self.window.connect_is_active_notify(move |_| {
-            if let Some(hub) = hub.upgrade() {
-                hub.mark_seen();
+            let Some(hub) = hub.upgrade() else { return };
+            hub.mark_seen();
+            if let Some(page) = hub.page().filter(|p| p.site.local && hub.is_watching(p)) {
+                hub.update_ledger(&page, false);
             }
         });
 
@@ -545,12 +557,49 @@ impl Hub {
 
     fn reload(self: &Rc<Self>, page: &Rc<Page>) {
         self.open(page);
+        if page.site.local {
+            return self.update_ledger(page, true);
+        }
         if let Some(url) = page.failed_url.take() {
             self.load(page, &url);
         } else if let Some(view) = &*page.view.borrow() {
             page.body.set_visible_child_name("web");
             view.reload();
         }
+    }
+
+    /// Builds the ledger again when it is old or `now` is set. The tab keeps
+    /// showing the last one, with a spinner, until the new one is ready.
+    fn update_ledger(self: &Rc<Self>, page: &Rc<Page>, now: bool) {
+        if self.ledger.is_building() || !(now || self.ledger.is_due()) {
+            return;
+        }
+        page.set_busy(true);
+        if page.view.borrow().is_none() {
+            page.set_status("Building the Token Ledger", "The first time takes about a minute.");
+            page.retry.set_visible(false);
+        }
+        let hub = self.clone();
+        glib::spawn_future_local(async move {
+            let result = hub.ledger.build().await;
+            // The tab may have been closed or replaced in the meantime.
+            let Some(page) = hub.pages.borrow().iter().find(|p| p.site.local).cloned() else { return };
+            page.set_busy(false);
+            page.retry.set_visible(true);
+            match result {
+                Ok(()) if page.view.borrow().is_some() => {
+                    if let Some(view) = &*page.view.borrow() {
+                        page.body.set_visible_child_name("web");
+                        view.reload();
+                    }
+                }
+                Ok(()) => hub.open(&page),
+                Err(e) if page.view.borrow().is_some() => {
+                    hub.show_toast(&format!("The Token Ledger was not updated: {e}"), None);
+                }
+                Err(e) => page.set_status("The Token Ledger could not be built", &e),
+            }
+        });
     }
 
     fn load(&self, page: &Page, url: &str) {
@@ -733,8 +782,11 @@ impl Hub {
             }
         });
 
-        let p = page.clone();
-        view.connect_is_loading_notify(move |v| p.set_busy(v.is_loading()));
+        let (hub, p) = (Rc::downgrade(self), page.clone());
+        view.connect_is_loading_notify(move |v| {
+            let building = p.site.local && hub.upgrade().is_some_and(|h| h.ledger.is_building());
+            p.set_busy(v.is_loading() || building);
+        });
 
         let (hub, p) = (Rc::downgrade(self), page.clone());
         view.connect_title_notify(move |_| {
@@ -955,13 +1007,38 @@ impl Hub {
     fn set_up_web_context(self: &Rc<Self>) {
         if let Some(context) = webkit::WebContext::default() {
             context.set_spell_checking_enabled(true);
+            self.serve_ledger(&context);
             // Sites may always send. Whether anything is shown is the user's
             // choice on the start screen, and `notify` applies it.
             context.connect_initialize_notification_permissions(|context| {
-                let origins: Vec<_> = SITES.iter().map(|s| webkit::SecurityOrigin::for_uri(s.home)).collect();
+                let origins: Vec<_> = SITES.iter().filter(|s| !s.local).map(|s| webkit::SecurityOrigin::for_uri(s.home)).collect();
                 context.initialize_notification_permissions(&origins.iter().collect::<Vec<_>>(), &[]);
             });
         }
+    }
+
+    /// Serves the ledger's address from its file, and only to its own tab.
+    fn serve_ledger(self: &Rc<Self>, context: &webkit::WebContext) {
+        let hub = Rc::downgrade(self);
+        context.register_uri_scheme(sites::LEDGER_SCHEME, move |request| {
+            let own_tab = hub.upgrade().is_some_and(|hub| {
+                hub.pages.borrow().iter().any(|p| p.site.local && *p.view.borrow() == request.web_view())
+            });
+            let file = if own_tab {
+                gio::File::for_path(ledger::page()).read(gio::Cancellable::NONE)
+            } else {
+                Err(glib::Error::new(gio::IOErrorEnum::PermissionDenied, "Only for the Token Ledger tab"))
+            };
+            match file {
+                Ok(file) => {
+                    // The page does not name its encoding; without it "–" is garbled.
+                    let response = webkit::URISchemeResponse::new(&file, -1);
+                    response.set_content_type("text/html; charset=utf-8");
+                    request.finish_with_response(&response);
+                }
+                Err(mut e) => request.finish_error(&mut e),
+            }
+        });
     }
 
     /// Icons saved by earlier runs, for tabs that are not loaded yet.
@@ -1086,7 +1163,9 @@ impl Page {
             .build();
 
         let first = gio::Menu::new();
-        first.append(Some("Notifications"), Some(&format!("win.notify-{}", account.id)));
+        if !site.local {
+            first.append(Some("Notifications"), Some(&format!("win.notify-{}", account.id)));
+        }
         let rest = gio::Menu::new();
         for (label, action) in [("Reload", "reload-tab"), ("Home page", "home-tab")] {
             rest.append(Some(label), Some(&format!("win.{action}::{}", account.id)));
@@ -1148,6 +1227,7 @@ impl Page {
             body,
             status_title,
             status_text,
+            retry,
             view: RefCell::default(),
             loaded_at: Cell::default(),
             failed_url: RefCell::default(),

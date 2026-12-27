@@ -15,8 +15,8 @@ struct Row {
     account: Account,
     widget: gtk::Box,
     name: gtk::Entry,
-    open: gtk::Switch,
-    notify: gtk::Switch,
+    open: gtk::ToggleButton,
+    notify: gtk::ToggleButton,
 }
 
 pub struct Setup {
@@ -34,6 +34,32 @@ type Icons = Box<dyn Fn(&Site) -> Option<gdk::Texture>>;
 
 /// What the user decided: the accounts and the next free account number.
 type Choice = (Vec<Account>, u32);
+
+/// Used instead of `gtk::Switch`, which moves its knob in a fixed 100 ms and
+/// changes colour only afterwards. Here the stylesheet animates both together.
+fn switch(on: bool, label: &str) -> gtk::ToggleButton {
+    let knob = gtk::Box::builder()
+        .css_classes(["knob"])
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Center)
+        .build();
+    let s = gtk::ToggleButton::builder()
+        .child(&knob)
+        .active(on)
+        .css_classes(["switch"])
+        .accessible_role(gtk::AccessibleRole::Switch)
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Center)
+        .build();
+    s.update_property(&[gtk::accessible::Property::Label(label)]);
+    let tell = |s: &gtk::ToggleButton| {
+        let checked = if s.is_active() { gtk::AccessibleTristate::True } else { gtk::AccessibleTristate::False };
+        s.update_state(&[gtk::accessible::State::Checked(checked)]);
+    };
+    tell(&s);
+    s.connect_active_notify(tell);
+    s
+}
 
 impl Setup {
     /// `done` gets `None` when the user cancels, which the first time they cannot.
@@ -95,12 +121,6 @@ impl Setup {
         for account in accounts {
             setup.add_row(account, true);
         }
-        // Sites added in a newer version have no account yet.
-        for site in SITES {
-            if !setup.rows.borrow().iter().any(|r| r.account.id == site.id) {
-                setup.add_row(Account { open: false, ..Account::first(site) }, true);
-            }
-        }
         setup.check();
 
         let done = Rc::new(done);
@@ -160,11 +180,7 @@ impl Setup {
             .valign(gtk::Align::Center)
             .build();
         name.update_property(&[gtk::accessible::Property::Label(&format!("Name for this {} account", site.name))]);
-        let switch = |on: bool, what: &str| {
-            let s = gtk::Switch::builder().active(on).valign(gtk::Align::Center).halign(gtk::Align::Start).build();
-            s.update_property(&[gtk::accessible::Property::Label(&format!("{what} {}", site.name))]);
-            s
-        };
+        let switch = |on: bool, what: &str| switch(on, &format!("{what} {}", site.name));
         let open = switch(account.open, "Open");
         let notify = switch(account.notify, "Notifications from");
 
@@ -173,6 +189,11 @@ impl Setup {
             .label(if extra { "Remove" } else { "Add account" })
             .valign(gtk::Align::Center)
             .build();
+        if site.local {
+            name.set_visible(false);
+            notify.set_visible(false);
+            button.set_visible(false);
+        }
         let widget = gtk::Box::builder().spacing(14).css_classes(["row"]).build();
         let cells: [&gtk::Widget; 5] = [
             app.upcast_ref(), name.upcast_ref(), open.upcast_ref(), notify.upcast_ref(), button.upcast_ref(),

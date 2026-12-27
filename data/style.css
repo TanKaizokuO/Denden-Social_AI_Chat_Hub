@@ -1,7 +1,11 @@
+/* Glass: the window is tinted once and everything on it is clear or a thin veil.
+   Only the websites are solid, as a pane set into the glass. */
 window.hub { background: @hub_bar; color: @hub_fg; }
-window.hub .page { background: @hub_page; }
+.hub .page { background: none; }
+.hub .site { margin: 0 8px 8px; border-radius: 10px; background: @hub_page; }
+.hub.fullscreen .site { margin: 0; border-radius: 0; }
 
-.hub .bar { padding: 5px 8px; border-bottom: 1px solid @hub_line; }
+.hub .bar { padding: 5px 8px; }
 .hub .bar button {
   background: none; border: none; box-shadow: none; outline: none; text-shadow: none;
   color: @hub_muted; min-height: 30px; padding: 0 12px; border-radius: 8px;
@@ -21,7 +25,10 @@ window.hub .page { background: @hub_page; }
   border-radius: 999px; background: @hub_badge; color: @hub_badge_fg;
 }
 
-.hub .ask { padding: 8px 14px; border-bottom: 1px solid @hub_line; background: @hub_popover; }
+.hub .ask {
+  margin: 0 8px 8px; padding: 8px 14px; border-radius: 10px;
+  background: @hub_card; border: 1px solid @hub_line; box-shadow: inset 0 1px 0 @hub_rim;
+}
 .hub .ask button, .hub .toast button, .hub .status button {
   background: @hub_hover; color: @hub_fg; border: 1px solid @hub_line; box-shadow: none;
   text-shadow: none; padding: 4px 14px; border-radius: 8px;
@@ -45,7 +52,10 @@ window.hub .page { background: @hub_page; }
   background: @hub_badge; color: @hub_badge_fg; -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
   border-color: @hub_badge; }
 
-.hub .setup { margin: 32px; padding: 28px 32px; border-radius: 16px; background: @hub_popover; border: 1px solid @hub_line; }
+.hub .setup { margin: 32px; padding: 28px 32px; border-radius: 16px;
+  background: @hub_card; border: 1px solid @hub_line;
+  box-shadow: inset 0 1px 0 @hub_rim, 0 12px 36px rgba(0, 0, 0, 0.22);
+}
 .hub .setup label { color: @hub_fg; }
 .hub .setup .title { font-size: 20px; font-weight: 700; }
 .hub .setup .muted { color: @hub_muted; }
@@ -66,15 +76,14 @@ window.hub .page { background: @hub_page; }
 .hub .setup button:hover { background: @hub_active; }
 .hub .setup button.suggested, .hub .setup button.suggested label { background: @hub_badge; color: @hub_badge_fg; }
 .hub .setup button:disabled { opacity: 0.4; }
-.hub .setup button:focus-visible, .hub .setup switch:focus-visible { box-shadow: 0 0 0 2px @hub_muted; }
-.hub .setup switch {
-  background: @hub_active; border: 1px solid @hub_line; box-shadow: none; outline: none;
-  border-radius: 999px; padding: 0; min-width: 40px;
+.hub .setup button:focus-visible { box-shadow: 0 0 0 2px @hub_muted; }
+.hub .setup button.switch {
+  background: @hub_active; border-radius: 999px; padding: 0; min-width: 44px; min-height: 22px;
+  transition: background 220ms ease, border-color 220ms ease, opacity 220ms ease;
 }
-.hub .setup switch:checked { background: @hub_badge; }
-.hub .setup switch slider {
-  background: @hub_muted; border: none; box-shadow: none; outline: none;
-  border-radius: 999px; min-width: 16px; min-height: 16px; margin: 3px;
+.hub .setup button.switch:checked { background: @hub_badge; }
+.hub .setup button.switch .knob {
+  background: @hub_muted; border-radius: 999px; min-width: 16px; min-height: 16px; margin: 3px;
+  transition: transform 220ms cubic-bezier(0.3, 0, 0.1, 1), background 220ms ease;
 }
-.hub .setup switch:checked slider { background: @hub_badge_fg; }
-.hub .setup switch:disabled { opacity: 0.4; }
+.hub .setup button.switch:checked .knob { background: @hub_badge_fg; transform: translateX(22px); }

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Social Hub
-Comment=WhatsApp, Instagram, LinkedIn and X in one window
+Comment=WhatsApp, Instagram, LinkedIn, X, Claude and Gemini in one window
 Exec=@BIN@
 Icon=io.github.TanKaizokuO.SocialHub
 Terminal=false
 Categories=Network;InstantMessaging;
-Keywords=whatsapp;instagram;linkedin;twitter;x;chat;social;
+Keywords=whatsapp;instagram;linkedin;twitter;x;claude;gemini;tokens;chat;social;
 StartupWMClass=io.github.TanKaizokuO.SocialHub
