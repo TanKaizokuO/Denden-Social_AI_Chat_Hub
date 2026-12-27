@@ -65,3 +65,7 @@ The app follows the desktop's light or dark setting, and so do sites that suppor
 | `src/store.rs` | Settings file |
 
 Run the tests with `cargo test`.
+
+## License
+
+[MIT](LICENSE)
