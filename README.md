@@ -30,7 +30,8 @@ Install the Denden desktop app on this computer for me.
 
 Denden keeps WhatsApp, Instagram, LinkedIn, X, Claude and Gemini as tabs in one Linux window.
 Repository: https://github.com/TanKaizokuO/Denden-Social_AI_Chat_Hub
-Its license allows noncommercial use only. If this is a work computer, tell me that before you install.
+Its license allows noncommercial use only. If this is a work computer, tell me that
+before you install.
 
 1. Check the computer. It must run Linux with a desktop on a 64-bit Intel or AMD processor
    (`uname -sm` prints "Linux x86_64"). If it does not, stop and tell me why.
