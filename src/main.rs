@@ -1,4 +1,5 @@
 mod accounts;
+mod files;
 mod hub;
 mod ledger;
 mod setup;

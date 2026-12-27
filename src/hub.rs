@@ -2,6 +2,7 @@
 
 use crate::{
     accounts::Account,
+    files::{self, Picker},
     ledger::{self, Ledger},
     setup::Setup,
     sites::{self, Dest, SITES, Site},
@@ -76,6 +77,7 @@ pub struct Hub {
     store: Store,
     theme: Theme,
     ledger: Ledger,
+    picker: Picker,
 }
 
 impl Hub {
@@ -168,6 +170,7 @@ impl Hub {
             store,
             theme,
             ledger: Ledger::default(),
+            picker: Picker::default(),
         });
         hub.set_up_web_context();
         hub.set_up_actions();
@@ -403,10 +406,17 @@ impl Hub {
         if page.view.borrow().is_some() || (page.site.local && !ledger::page().exists()) {
             return;
         }
+        let scripts = readable_icons();
+        let hub = Rc::downgrade(self);
+        files::allow_paste(&scripts, move |why| {
+            if let Some(hub) = hub.upgrade() {
+                hub.show_toast(why, None);
+            }
+        });
         let view = webkit::WebView::builder()
             .network_session(&page.session)
             .settings(&self.settings)
-            .user_content_manager(&readable_icons())
+            .user_content_manager(&scripts)
             .zoom_level(self.store.zoom(&page.id))
             .vexpand(true)
             .hexpand(true)
@@ -752,6 +762,13 @@ impl Hub {
         let (hub, p) = (Rc::downgrade(self), page.clone());
         view.connect_permission_request(move |_, request| {
             hub.upgrade().is_some_and(|h| h.permission(&p, request))
+        });
+
+        let hub = Rc::downgrade(self);
+        view.connect_run_file_chooser(move |view, request| {
+            let Some(hub) = hub.upgrade() else { return false };
+            hub.picker.run(view.root().and_downcast_ref::<gtk::Window>(), request);
+            true
         });
 
         // Sites look this up first, and show their own request when it is not granted.

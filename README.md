@@ -161,6 +161,7 @@ On Arch, `makepkg -si` in `packaging/arch` works too. Use a package or `scripts/
 - **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which WebKitGTK does not have, so for them you get a short "3 unread" when the count goes up.
 - **Microphone and camera:** the app asks once per account and remembers when you allow it. To take it back, right-click the tab and switch it off. Location and screen sharing are always refused.
 - **Gemini with several Google accounts:** the tab opens with the account you used last.
+- **Sending files:** Ctrl+V pastes images, and files copied in a file manager, up to 100 MB. The attach button opens in Pictures or Downloads, then in the folder you used last.
 - **Downloads:** saved to your Downloads folder. Existing files are never overwritten.
 - **Closing the window quits the app.** No messages arrive while it is closed.
 - **No voice or video calls.** WebKitGTK does not support them well enough.
@@ -191,6 +192,7 @@ src/sites.rs      the site list and the rules for where links open; add a site h
 src/accounts.rs   accounts and their names
 src/setup.rs      the start screen
 src/hub.rs        window, tabs, notifications, permissions, downloads
+src/files.rs      pasting images and files, the window for picking files
 src/ledger.rs     builds the Token Ledger page
 src/theme.rs      colours, dark and light
 src/store.rs      settings file

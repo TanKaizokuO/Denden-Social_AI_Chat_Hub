@@ -37,6 +37,7 @@ All three cargo commands must pass before a commit.
 
 - It has no browser push. WhatsApp sends page notifications; for the other sites the app watches the unread count in the page title.
 - Every site is allowed to notify when WebKit starts. `Hub::notify` applies the user's choice.
+- A paste event carries no image and no copied files. `src/paste.js` asks the app for them and pastes again. It runs in its own script world: never let the page's own scripts reach that message, or a site could read the clipboard. Copied files are only handed over when another app copied them.
 - A web view's signal handlers hold its `Page`. `Hub::close_page` has to drop the view, or neither is freed.
 
 ## Testing by hand
