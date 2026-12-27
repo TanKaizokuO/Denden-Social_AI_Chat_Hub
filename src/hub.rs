@@ -1,14 +1,16 @@
-//! The window: tab bar, one web view per site, and everything the sites may ask for.
+//! The window: tab bar, one web view per account, and everything the sites may ask for.
 
 use crate::{
-    sites::{self, Dest, LoginSign, SITES, Site},
+    accounts::Account,
+    setup::Setup,
+    sites::{self, Dest, SITES, Site},
     store::Store,
     theme::Theme,
 };
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
@@ -21,9 +23,16 @@ const SETTLE: Duration = Duration::from_secs(20);
 const BLINK: Duration = Duration::from_secs(3);
 
 struct Page {
-    index: usize,
+    /// The account's id. Unlike its label, it never changes.
+    id: String,
     site: &'static Site,
+    label: RefCell<String>,
+    notify: Cell<bool>,
+    session: webkit::NetworkSession,
     tab: gtk::ToggleButton,
+    tab_label: gtk::Label,
+    menu: gtk::PopoverMenu,
+    container: gtk::Box,
     icon: gtk::Stack,
     favicon: gtk::Image,
     badge: gtk::Label,
@@ -40,7 +49,6 @@ struct Page {
     announced: Cell<u32>,
     last_site_note: Cell<Option<Instant>>,
     notes: RefCell<Vec<webkit::Notification>>,
-    asking_notify: Cell<bool>,
     media_allowed: Cell<(bool, bool)>,
 }
 
@@ -55,9 +63,13 @@ pub struct Hub {
     toast_open: gtk::Button,
     toast_file: RefCell<Option<PathBuf>>,
     toast_turn: Cell<u32>,
-    pages: Vec<Rc<Page>>,
-    current: Cell<usize>,
-    session: webkit::NetworkSession,
+    tabs: gtk::Box,
+    pages: RefCell<Vec<Rc<Page>>>,
+    current: RefCell<Option<Rc<Page>>>,
+    setup: RefCell<Option<Rc<Setup>>>,
+    /// Profiles by account id. All first accounts share the one named "".
+    sessions: RefCell<HashMap<String, webkit::NetworkSession>>,
+    icons: Rc<RefCell<HashMap<&'static str, gdk::Texture>>>,
     settings: webkit::Settings,
     downloading: RefCell<HashSet<PathBuf>>,
     store: Store,
@@ -65,8 +77,13 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn new(app: &gtk::Application, wanted: Option<usize>) -> Rc<Self> {
+    pub fn new(app: &gtk::Application, wanted: Option<String>) -> Rc<Self> {
         let store = Store::open();
+        // Again at the start: when it was tried at quit, WebKit may still have
+        // been writing.
+        if !store.removed().is_empty() && delete_removed(&store) {
+            store.clear_removed();
+        }
         let theme = Theme::new();
 
         let (width, height) = store.window_size();
@@ -116,12 +133,15 @@ impl Hub {
         root.append(&overlay);
         window.set_child(Some(&root));
 
-        let pages: Vec<_> = SITES.iter().enumerate().map(|(i, s)| Rc::new(Page::new(i, s))).collect();
-        for page in &pages {
-            page.tab.set_group(pages.first().filter(|p| p.index != page.index).map(|p| &p.tab));
-            bar.append(&page.tab);
-            stack.add_named(&page.container(), Some(page.site.id));
-        }
+        let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&tabs)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_width(true)
+            .build();
+        bar.append(&scroller);
+        bar.append(&tool("list-add-symbolic", "Apps and accounts", "win.accounts"));
 
         let hub = Rc::new(Self {
             app: app.clone(),
@@ -134,9 +154,12 @@ impl Hub {
             toast_open,
             toast_file: RefCell::default(),
             toast_turn: Cell::new(0),
-            pages,
-            current: Cell::new(usize::MAX),
-            session: open_session(),
+            tabs,
+            pages: RefCell::default(),
+            current: RefCell::default(),
+            setup: RefCell::default(),
+            sessions: RefCell::default(),
+            icons: Rc::default(),
             settings: web_settings(),
             downloading: RefCell::default(),
             store,
@@ -145,14 +168,24 @@ impl Hub {
         hub.set_up_web_context();
         hub.set_up_actions();
         hub.set_up_window();
-        hub.load_saved_icons();
 
-        let first = wanted
-            .or_else(|| hub.store.last_tab().and_then(|id| sites::index_of(&id)))
-            .unwrap_or(0);
-        hub.show(first);
-        for page in hub.pages.iter().filter(|p| p.site.load_at_start) {
-            hub.open(page);
+        match hub.store.accounts() {
+            Some(accounts) => {
+                hub.load_saved_icons(|| {});
+                hub.apply(accounts);
+                if !wanted.is_some_and(|id| hub.show_id(&id)) {
+                    hub.show_last();
+                }
+            }
+            None => {
+                hub.bar.set_visible(false);
+                let h = Rc::downgrade(&hub);
+                hub.load_saved_icons(move || {
+                    if let Some(hub) = h.upgrade() {
+                        hub.show_setup();
+                    }
+                });
+            }
         }
         hub
     }
@@ -161,17 +194,53 @@ impl Hub {
         self.window.present();
     }
 
-    fn page(&self) -> &Rc<Page> {
-        &self.pages[self.current.get().min(self.pages.len() - 1)]
+    fn page(&self) -> Option<Rc<Page>> {
+        self.current.borrow().clone()
     }
 
-    pub fn show(self: &Rc<Self>, index: usize) {
-        let page = &self.pages[index];
-        page.tab.set_active(true);
-        if self.current.replace(index) != index {
-            self.stack.set_visible_child_name(page.site.id);
-            self.store.set_last_tab(page.site.id);
-            self.window.set_title(Some(&format!("{} - Social Hub", page.site.name)));
+    fn find(&self, id: &str) -> Option<Rc<Page>> {
+        self.pages.borrow().iter().find(|p| p.id == id).cloned()
+    }
+
+    /// Shows an account's tab, if it has one.
+    pub fn show_id(self: &Rc<Self>, id: &str) -> bool {
+        self.find(id).inspect(|page| self.show(page)).is_some()
+    }
+
+    fn show_last(self: &Rc<Self>) {
+        if !self.store.last_tab().is_some_and(|id| self.show_id(&id)) {
+            let first = self.pages.borrow().first().cloned();
+            if let Some(page) = first {
+                self.show(&page);
+            }
+        }
+    }
+
+    /// Moves `step` tabs to the right, going round at the end.
+    fn step(self: &Rc<Self>, step: isize) {
+        let pages = self.pages.borrow().clone();
+        let at = self.page().and_then(|now| pages.iter().position(|p| p.id == now.id));
+        if let Some(at) = at {
+            self.show(&pages[(at as isize + step).rem_euclid(pages.len() as isize) as usize]);
+        }
+    }
+
+    fn show(self: &Rc<Self>, page: &Rc<Page>) {
+        self.current.replace(Some(page.clone()));
+        for p in self.pages.borrow().iter() {
+            p.tab.set_active(p.id == page.id);
+        }
+        self.bar.set_visible(true);
+        self.stack.set_visible_child_name(&page.id);
+        if let Some(setup) = self.setup.take() {
+            self.stack.remove(setup.widget());
+        }
+        if self.store.last_tab().as_deref() != Some(&page.id) {
+            self.store.set_last_tab(&page.id);
+        }
+        self.window.set_title(Some(&format!("{} - Social Hub", page.label.borrow())));
+        if let Some(viewport) = self.tabs.parent().and_downcast::<gtk::Viewport>() {
+            viewport.scroll_to(&page.tab, None);
         }
         self.open(page);
         self.update_back();
@@ -181,16 +250,140 @@ impl Hub {
         }
     }
 
+    // ---- Accounts --------------------------------------------------------------
+
+    fn show_setup(self: &Rc<Self>) {
+        if self.setup.borrow().is_some() {
+            return;
+        }
+        let saved = self.store.accounts();
+        let first_time = saved.is_none();
+        let accounts = saved.unwrap_or_else(|| self.store.suggested_accounts());
+        let icons = self.icons.clone();
+        let hub = Rc::downgrade(self);
+        let setup = Setup::new(
+            accounts,
+            self.store.next_number(),
+            first_time,
+            move |site| icons.borrow().get(site.id).cloned(),
+            move |choice| {
+                let Some(hub) = hub.upgrade() else { return };
+                if let Some((accounts, next_number)) = choice {
+                    hub.store.set_accounts(&accounts, next_number);
+                    hub.apply(accounts);
+                }
+                match hub.page() {
+                    Some(page) => hub.show(&page),
+                    None => hub.show_last(),
+                }
+            },
+        );
+        self.stack.add_named(setup.widget(), Some("setup"));
+        self.stack.set_visible_child_name("setup");
+        self.window.set_title(Some("Social Hub"));
+        setup.focus();
+        self.setup.replace(Some(setup));
+    }
+
+    /// Makes the tabs match the accounts. Tabs that stay keep their page.
+    fn apply(self: &Rc<Self>, accounts: Vec<Account>) {
+        let mut old = self.pages.take();
+        let mut pages = Vec::new();
+        for account in accounts.into_iter().filter(|a| a.open) {
+            let page = match old.iter().position(|p| p.id == account.id) {
+                Some(i) => old.remove(i),
+                None => self.add_page(&account),
+            };
+            page.set_label(&account.label(), pages.len());
+            self.set_notify(&page, account.notify);
+            pages.push(page);
+        }
+        for page in old {
+            self.close_page(&page);
+        }
+        while let Some(tab) = self.tabs.first_child() {
+            self.tabs.remove(&tab);
+        }
+        for page in &pages {
+            self.tabs.append(&page.tab);
+        }
+        self.pages.replace(pages);
+
+        // Accounts that may notify have to be loaded to do so. Give the tab on
+        // screen a head start, so opening the app does not feel slow.
+        let hub = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_millis(2500), move || {
+            let Some(hub) = hub.upgrade() else { return };
+            let pages = hub.pages.borrow().clone();
+            for page in pages.iter().filter(|p| p.notify.get()) {
+                hub.open(page);
+            }
+        });
+    }
+
+    fn add_page(self: &Rc<Self>, account: &Account) -> Rc<Page> {
+        let page = Rc::new(Page::new(account, self.session_for(account)));
+        page.set_icon(self.icons.borrow().get(page.site.id));
+        self.stack.add_named(&page.container, Some(&page.id));
+
+        let (hub, p) = (Rc::downgrade(self), Rc::downgrade(&page));
+        page.tab.connect_clicked(move |_| {
+            if let (Some(hub), Some(page)) = (hub.upgrade(), p.upgrade()) {
+                hub.show(&page);
+            }
+        });
+        let action = gio::SimpleAction::new_stateful(&format!("notify-{}", page.id), None, &false.to_variant());
+        let (hub, p) = (Rc::downgrade(self), Rc::downgrade(&page));
+        action.connect_activate(move |_, _| {
+            if let (Some(hub), Some(page)) = (hub.upgrade(), p.upgrade()) {
+                hub.store.set_notify(&page.id, !page.notify.get());
+                hub.set_notify(&page, !page.notify.get());
+            }
+        });
+        self.window.add_action(&action);
+        page
+    }
+
+    fn close_page(&self, page: &Rc<Page>) {
+        if self.page().is_some_and(|p| p.id == page.id) {
+            self.current.take();
+        }
+        self.window.remove_action(&format!("notify-{}", page.id));
+        self.app.withdraw_notification(&page.id);
+        page.menu.unparent();
+        self.stack.remove(&page.container);
+        // The view's handlers hold the page, so this is what lets both go.
+        if let Some(view) = page.view.take() {
+            page.body.remove(&view);
+        }
+    }
+
+    fn session_for(self: &Rc<Self>, account: &Account) -> webkit::NetworkSession {
+        let key = if account.is_extra() { account.id.as_str() } else { "" };
+        if let Some(session) = self.sessions.borrow().get(key) {
+            return session.clone();
+        }
+        let session = open_session(key);
+        let hub = Rc::downgrade(self);
+        session.connect_download_started(move |_, download| {
+            if let Some(hub) = hub.upgrade() {
+                hub.download(download);
+            }
+        });
+        self.sessions.borrow_mut().insert(key.into(), session.clone());
+        session
+    }
+
     /// Creates the web view the first time a tab is needed.
     fn open(self: &Rc<Self>, page: &Rc<Page>) {
         if page.view.borrow().is_some() {
             return;
         }
         let view = webkit::WebView::builder()
-            .network_session(&self.session)
+            .network_session(&page.session)
             .settings(&self.settings)
             .user_content_manager(&readable_icons())
-            .zoom_level(self.store.zoom(page.site.id))
+            .zoom_level(self.store.zoom(&page.id))
             .vexpand(true)
             .hexpand(true)
             .build();
@@ -206,33 +399,6 @@ impl Hub {
     // ---- Window, actions, keys ------------------------------------------------
 
     fn set_up_window(self: &Rc<Self>) {
-        for page in &self.pages {
-            let hub = Rc::downgrade(self);
-            let index = page.index;
-            page.tab.connect_clicked(move |_| {
-                if let Some(hub) = hub.upgrade() {
-                    hub.show(index);
-                }
-            });
-
-            let menu = gio::Menu::new();
-            menu.append(Some("Notifications"), Some(&format!("win.notify-{}", page.site.id)));
-            let rest = gio::Menu::new();
-            for (label, action) in [("Reload", "reload-tab"), ("Home page", "home-tab")] {
-                rest.append(Some(label), Some(&format!("win.{action}::{}", page.site.id)));
-            }
-            menu.append_section(None, &rest);
-            let popover = gtk::PopoverMenu::from_model(Some(&menu));
-            popover.set_parent(&page.tab);
-            popover.set_has_arrow(false);
-            let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
-            click.connect_pressed(move |g, _, _, _| {
-                g.set_state(gtk::EventSequenceState::Claimed);
-                popover.popup();
-            });
-            page.tab.add_controller(click);
-        }
-
         let hub = Rc::downgrade(self);
         self.toast_open.connect_clicked(move |_| {
             let Some(hub) = hub.upgrade() else { return };
@@ -259,7 +425,7 @@ impl Hub {
         self.theme.on_change(move || {
             let Some(hub) = hub.upgrade() else { return };
             hub.theme.apply();
-            for page in &hub.pages {
+            for page in hub.pages.borrow().iter() {
                 if let Some(view) = &*page.view.borrow() {
                     view.set_background_color(&hub.theme.page_background());
                 }
@@ -276,16 +442,6 @@ impl Hub {
             }
             glib::Propagation::Proceed
         });
-
-        // Ask about notifications once the user has logged in to a site.
-        let hub = Rc::downgrade(self);
-        glib::timeout_add_seconds_local(4, move || {
-            let Some(hub) = hub.upgrade() else { return glib::ControlFlow::Break };
-            for page in &hub.pages {
-                hub.check_login(page);
-            }
-            glib::ControlFlow::Continue
-        });
     }
 
     fn action(self: &Rc<Self>, name: &str, keys: &[&str], run: impl Fn(&Rc<Self>) + 'static) {
@@ -300,19 +456,19 @@ impl Hub {
         self.app.set_accels_for_action(&format!("win.{name}"), keys);
     }
 
-    /// An action whose parameter is a site id.
-    fn site_action(
+    /// An action whose parameter is an account id.
+    fn page_action(
         self: &Rc<Self>,
         map: &impl IsA<gio::ActionMap>,
         name: &str,
-        run: impl Fn(&Rc<Self>, usize) + 'static,
+        run: impl Fn(&Rc<Self>, &Rc<Page>) + 'static,
     ) {
         let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
         let hub = Rc::downgrade(self);
         action.connect_activate(move |_, id| {
-            let index = id.and_then(|v| v.str()).and_then(sites::index_of);
-            if let (Some(hub), Some(index)) = (hub.upgrade(), index) {
-                run(&hub, index);
+            let Some(hub) = hub.upgrade() else { return };
+            if let Some(page) = id.and_then(|v| v.str()).and_then(|id| hub.find(id)) {
+                run(&hub, &page);
             }
         });
         map.add_action(&action);
@@ -320,18 +476,21 @@ impl Hub {
 
     fn set_up_actions(self: &Rc<Self>) {
         self.action("quit", &["<Ctrl>q"], |h| h.window.close());
-        self.action("reload", &["<Ctrl>r", "F5"], |h| h.reload(h.page()));
-        self.action("back", &["<Alt>Left"], |h| {
-            if let Some(v) = &*h.page().view.borrow() {
-                v.go_back();
+        self.action("reload", &["<Ctrl>r", "F5"], |h| {
+            if let Some(page) = h.page() {
+                h.reload(&page);
             }
         });
-        self.action("next", &["<Ctrl>Page_Down"], |h| {
-            h.show((h.current.get() + 1) % h.pages.len());
+        self.action("back", &["<Alt>Left"], |h| {
+            if let Some(page) = h.page()
+                && let Some(view) = &*page.view.borrow()
+            {
+                view.go_back();
+            }
         });
-        self.action("previous", &["<Ctrl>Page_Up"], |h| {
-            h.show((h.current.get() + h.pages.len() - 1) % h.pages.len());
-        });
+        self.action("next", &["<Ctrl>Page_Down"], |h| h.step(1));
+        self.action("previous", &["<Ctrl>Page_Up"], |h| h.step(-1));
+        self.action("accounts", &[], |h| h.show_setup());
         // GTK uses Ctrl+Tab to move focus, so take it before anything else can.
         let tabs = gtk::ShortcutController::new();
         tabs.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -349,41 +508,38 @@ impl Hub {
         self.action("zoom-out", &["<Ctrl>minus", "<Ctrl>KP_Subtract"], |h| h.zoom(|z| z - 0.1));
         self.action("zoom-reset", &["<Ctrl>0", "<Ctrl>KP_0"], |h| h.zoom(|_| 1.0));
 
-        self.site_action(&self.window, "tab", |h, i| h.show(i));
-        self.site_action(&self.window, "reload-tab", |h, i| h.reload(&h.pages[i]));
-        self.site_action(&self.window, "home-tab", |h, i| {
-            h.show(i);
-            h.load(&h.pages[i], SITES[i].home);
+        self.page_action(&self.window, "reload-tab", |h, page| h.reload(page));
+        self.page_action(&self.window, "home-tab", |h, page| {
+            h.show(page);
+            h.load(page, page.site.home);
         });
         // Clicked desktop notifications arrive on the application.
-        self.site_action(&self.app, "open-tab", |h, i| {
-            h.show(i);
+        self.page_action(&self.app, "open-tab", |h, page| {
+            h.show(page);
             h.present();
         });
 
-        for page in &self.pages {
-            let id = page.site.id;
-            self.app.set_accels_for_action(&format!("win.tab::{id}"), &[&format!("<Ctrl>{}", page.index + 1)]);
-
-            let on = self.store.notify(id).unwrap_or(false);
-            let action = gio::SimpleAction::new_stateful(&format!("notify-{id}"), None, &on.to_variant());
-            let hub = Rc::downgrade(self);
-            action.connect_activate(move |a, _| {
-                let on = !a.state().and_then(|s| s.get()).unwrap_or(false);
-                if let Some(hub) = hub.upgrade() {
-                    hub.set_notify(id, on);
-                }
-            });
-            self.window.add_action(&action);
+        let nth = gio::SimpleAction::new("tab", Some(glib::VariantTy::INT32));
+        let hub = Rc::downgrade(self);
+        nth.connect_activate(move |_, n| {
+            let (Some(hub), Some(n)) = (hub.upgrade(), n.and_then(|n| n.get::<i32>())) else { return };
+            let page = hub.pages.borrow().get(n as usize - 1).cloned();
+            if let Some(page) = page {
+                hub.show(&page);
+            }
+        });
+        self.window.add_action(&nth);
+        for n in 1..=9 {
+            self.app.set_accels_for_action(&format!("win.tab({n})"), &[&format!("<Ctrl>{n}")]);
         }
     }
 
     fn zoom(&self, change: impl Fn(f64) -> f64) {
-        let page = self.page();
+        let Some(page) = self.page() else { return };
         if let Some(view) = &*page.view.borrow() {
             let level = (change(view.zoom_level()) * 10.0).round().clamp(5.0, 30.0) / 10.0;
             view.set_zoom_level(level);
-            self.store.set_zoom(page.site.id, level);
+            self.store.set_zoom(&page.id, level);
         }
     }
 
@@ -405,7 +561,7 @@ impl Hub {
     }
 
     fn update_back(&self) {
-        let can = self.page().view.borrow().as_ref().is_some_and(|v| v.can_go_back());
+        let can = self.page().is_some_and(|p| p.view.borrow().as_ref().is_some_and(|v| v.can_go_back()));
         if let Some(action) = self.window.lookup_action("back").and_downcast::<gio::SimpleAction>() {
             action.set_enabled(can);
         }
@@ -418,8 +574,15 @@ impl Hub {
     fn send_away(self: &Rc<Self>, dest: Dest, url: &str) {
         match dest {
             Dest::Tab(i) => {
-                self.show(i);
-                self.load(&self.pages[i], url);
+                let page = self.pages.borrow().iter().find(|p| p.site.id == SITES[i].id).cloned();
+                match page {
+                    Some(page) => {
+                        self.show(&page);
+                        self.load(&page, url);
+                    }
+                    // The user has not opened that app here.
+                    None => self.send_away(Dest::Browser, url),
+                }
             }
             Dest::Browser => {
                 let context = WidgetExt::display(&self.window).app_launch_context();
@@ -562,8 +725,13 @@ impl Hub {
     // ---- One tab -------------------------------------------------------------
 
     fn wire_tab(self: &Rc<Self>, page: &Rc<Page>, view: &webkit::WebView) {
-        let p = page.clone();
-        view.connect_favicon_notify(move |v| p.set_icon(v.favicon().as_ref()));
+        let (p, icons) = (page.clone(), self.icons.clone());
+        view.connect_favicon_notify(move |v| {
+            if let Some(icon) = v.favicon() {
+                p.set_icon(Some(&icon));
+                icons.borrow_mut().insert(p.site.id, icon);
+            }
+        });
 
         let p = page.clone();
         view.connect_is_loading_notify(move |v| p.set_busy(v.is_loading()));
@@ -598,7 +766,7 @@ impl Hub {
                 || error.matches(webkit::PolicyError::FrameLoadInterruptedByPolicyChange);
             if !expected {
                 p.failed_url.replace(Some(url.into()));
-                p.set_status(&format!("{} did not load", p.site.name), error.message());
+                p.set_status(&format!("{} did not load", p.label.borrow()), error.message());
             }
             true
         });
@@ -609,7 +777,7 @@ impl Hub {
                 webkit::WebProcessTerminationReason::ExceededMemoryLimit => "The page used too much memory.",
                 _ => "The page stopped unexpectedly.",
             };
-            p.set_status(&format!("{} closed", p.site.name), why);
+            p.set_status(&format!("{} closed", p.label.borrow()), why);
         });
 
         let (hub, p) = (Rc::downgrade(self), page.clone());
@@ -636,15 +804,17 @@ impl Hub {
     // ---- Unread counts and notifications --------------------------------------
 
     fn is_watching(&self, page: &Page) -> bool {
-        self.window.is_active() && self.current.get() == page.index
+        self.window.is_active()
+            && self.setup.borrow().is_none()
+            && self.current.borrow().as_ref().is_some_and(|p| p.id == page.id)
     }
 
     fn mark_seen(&self) {
-        let page = self.page();
-        if self.is_watching(page) {
+        let Some(page) = self.page() else { return };
+        if self.is_watching(&page) {
             page.announced.set(page.count.get());
             page.notes.borrow_mut().clear();
-            self.app.withdraw_notification(page.site.id);
+            self.app.withdraw_notification(&page.id);
         }
     }
 
@@ -690,7 +860,7 @@ impl Hub {
             let Some(hub) = hub.upgrade() else { return };
             let site_did = page.last_site_note.get().is_some_and(|t| t.elapsed() < Duration::from_secs(6));
             if !site_did && !hub.is_watching(&page) {
-                hub.notify(&page, page.site.name, &format!("{count} unread"));
+                hub.notify(&page, &page.label.borrow(), &format!("{count} unread"));
             }
         });
     }
@@ -700,84 +870,43 @@ impl Hub {
         if self.is_watching(page) {
             return;
         }
-        let title = note.title().filter(|t| !t.is_empty());
+        let label = page.label.borrow();
+        // With several accounts of one app, say which one it is.
+        let several = self.pages.borrow().iter().filter(|p| p.site.id == page.site.id).count() > 1;
+        let title = match note.title().filter(|t| !t.is_empty()) {
+            Some(title) if several => format!("{title} - {label}"),
+            Some(title) => title.into(),
+            None => label.clone(),
+        };
         self.notify(
             page,
-            title.as_deref().unwrap_or(page.site.name),
+            &title,
             note.body().as_deref().unwrap_or_default(),
         );
         page.notes.replace(vec![note.clone()]);
     }
 
-    /// One notification per site at a time: a newer one replaces the older.
+    /// One notification per account at a time: a newer one replaces the older.
     fn notify(&self, page: &Page, title: &str, body: &str) {
-        if self.store.notify(page.site.id) != Some(true) {
+        if !page.notify.get() {
             return;
         }
         let note = gio::Notification::new(title);
         note.set_body(Some(body));
         note.set_icon(&gio::ThemedIcon::new(crate::APP_ID));
-        note.set_default_action_and_target_value("app.open-tab", Some(&page.site.id.to_variant()));
-        self.app.send_notification(Some(page.site.id), &note);
+        note.set_default_action_and_target_value("app.open-tab", Some(&page.id.to_variant()));
+        self.app.send_notification(Some(&page.id), &note);
     }
 
-    fn set_notify(&self, id: &str, on: bool) {
-        self.store.set_notify(id, on);
-        if let Some(a) = self.window.lookup_action(&format!("notify-{id}")).and_downcast::<gio::SimpleAction>() {
-            a.set_state(&on.to_variant());
+    fn set_notify(&self, page: &Page, on: bool) {
+        page.notify.set(on);
+        let action = self.window.lookup_action(&format!("notify-{}", page.id));
+        if let Some(action) = action.and_downcast::<gio::SimpleAction>() {
+            action.set_state(&on.to_variant());
         }
         if !on {
-            self.app.withdraw_notification(id);
+            self.app.withdraw_notification(&page.id);
         }
-    }
-
-    fn check_login(self: &Rc<Self>, page: &Rc<Page>) {
-        if page.asking_notify.get() || self.store.notify(page.site.id).is_some() {
-            return;
-        }
-        let Some(view) = page.view.borrow().clone() else { return };
-        let (hub, p) = (Rc::downgrade(self), page.clone());
-        let answer = move |logged_in: bool| {
-            if let (true, Some(hub)) = (logged_in, hub.upgrade()) {
-                hub.ask_notify(&p);
-            }
-        };
-        match page.site.login_sign {
-            LoginSign::Cookie(name) => {
-                let Some(cookies) = self.session.cookie_manager() else { return };
-                cookies.cookies(page.site.home, gio::Cancellable::NONE, move |found| {
-                    let found = found.unwrap_or_default();
-                    answer(found.into_iter().any(|mut c| c.name().is_some_and(|n| n == name)));
-                });
-            }
-            LoginSign::Script(script) => {
-                let ours = view.uri().is_some_and(|u| sites::classify(page.site, &u) == Dest::Here);
-                if ours {
-                    view.evaluate_javascript(script, Some("social-hub"), None, gio::Cancellable::NONE, move |r| {
-                        answer(r.is_ok_and(|v| v.to_boolean()));
-                    });
-                }
-            }
-        }
-    }
-
-    fn ask_notify(self: &Rc<Self>, page: &Rc<Page>) {
-        if page.asking_notify.get() || self.store.notify(page.site.id).is_some() {
-            return;
-        }
-        page.asking_notify.set(true);
-        let (hub, p) = (Rc::downgrade(self), page.clone());
-        page.ask(
-            &format!("Show desktop notifications from {}? You can change this by right-clicking its tab.", page.site.name),
-            ("No", "Yes"),
-            page.site.suggest_notify,
-            move |yes| {
-                p.asking_notify.set(false);
-                if let Some(hub) = hub.upgrade() {
-                    hub.set_notify(p.site.id, yes);
-                }
-            },
-        );
     }
 
     // ---- Permissions -----------------------------------------------------------
@@ -787,7 +916,6 @@ impl Hub {
             // The site may always send; `notify` drops what the user switched
             // off. That way the switch works at once, without a reload.
             request.allow();
-            self.ask_notify(page);
         } else if let Some(media) = request.downcast_ref::<webkit::UserMediaPermissionRequest>() {
             let (mic, camera) = (media.is_for_audio_device(), media.is_for_video_device());
             let (mic_ok, camera_ok) = page.media_allowed.get();
@@ -803,7 +931,7 @@ impl Hub {
                 };
                 let (p, request) = (page.clone(), request.clone());
                 page.ask(
-                    &format!("Let {} use your {what} until you close Social Hub?", page.site.name),
+                    &format!("Let {} use your {what} until you close Social Hub?", page.label.borrow()),
                     ("Don't allow", "Allow"),
                     true,
                     move |yes| {
@@ -827,33 +955,37 @@ impl Hub {
     fn set_up_web_context(self: &Rc<Self>) {
         if let Some(context) = webkit::WebContext::default() {
             context.set_spell_checking_enabled(true);
-            let hub = Rc::downgrade(self);
-            context.connect_initialize_notification_permissions(move |context| {
-                let Some(hub) = hub.upgrade() else { return };
-                let origins: Vec<_> = SITES
-                    .iter()
-                    .filter(|s| hub.store.notify(s.id).is_some())
-                    .map(|s| webkit::SecurityOrigin::for_uri(s.home))
-                    .collect();
+            // Sites may always send. Whether anything is shown is the user's
+            // choice on the start screen, and `notify` applies it.
+            context.connect_initialize_notification_permissions(|context| {
+                let origins: Vec<_> = SITES.iter().map(|s| webkit::SecurityOrigin::for_uri(s.home)).collect();
                 context.initialize_notification_permissions(&origins.iter().collect::<Vec<_>>(), &[]);
             });
         }
-        let hub = Rc::downgrade(self);
-        self.session.connect_download_started(move |_, download| {
-            if let Some(hub) = hub.upgrade() {
-                hub.download(download);
-            }
-        });
     }
 
     /// Icons saved by earlier runs, for tabs that are not loaded yet.
-    fn load_saved_icons(&self) {
-        let Some(icons) = self.session.website_data_manager().and_then(|m| m.favicon_database()) else { return };
-        for page in &self.pages {
-            let page = page.clone();
-            icons.favicon(page.site.home, gio::Cancellable::NONE, move |icon| {
-                if let Ok(icon) = icon {
-                    page.set_icon(Some(&icon));
+    fn load_saved_icons(self: &Rc<Self>, then: impl FnOnce() + 'static) {
+        let session = self.session_for(&Account::first(&SITES[0]));
+        let Some(saved) = session.website_data_manager().and_then(|m| m.favicon_database()) else {
+            return then();
+        };
+        let then = Rc::new(RefCell::new(Some(then)));
+        let left = Rc::new(Cell::new(SITES.len()));
+        for site in SITES {
+            let (hub, then, left) = (Rc::downgrade(self), then.clone(), left.clone());
+            saved.favicon(site.home, gio::Cancellable::NONE, move |icon| {
+                if let (Ok(icon), Some(hub)) = (icon, hub.upgrade()) {
+                    for page in hub.pages.borrow().iter().filter(|p| p.site.id == site.id) {
+                        page.set_icon(Some(&icon));
+                    }
+                    hub.icons.borrow_mut().insert(site.id, icon);
+                }
+                left.set(left.get() - 1);
+                if left.get() == 0
+                    && let Some(then) = then.take()
+                {
+                    then();
                 }
             });
         }
@@ -920,7 +1052,8 @@ impl Hub {
 }
 
 impl Page {
-    fn new(index: usize, site: &'static Site) -> Self {
+    fn new(account: &Account, session: webkit::NetworkSession) -> Self {
+        let site = account.site;
         let letter = gtk::Label::builder()
             .label(&site.name[..1])
             .css_classes(["letter"])
@@ -940,13 +1073,38 @@ impl Page {
             .build();
         let content = gtk::Box::builder().spacing(8).build();
         content.append(&icon);
-        content.append(&gtk::Label::new(Some(site.name)));
+        let tab_label = gtk::Label::builder()
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .width_chars(1)
+            .max_width_chars(24)
+            .build();
+        content.append(&tab_label);
         content.append(&badge);
         let tab = gtk::ToggleButton::builder()
             .child(&content)
             .focus_on_click(false)
-            .tooltip_text(format!("{} (Ctrl+{})", site.name, index + 1))
             .build();
+
+        let first = gio::Menu::new();
+        first.append(Some("Notifications"), Some(&format!("win.notify-{}", account.id)));
+        let rest = gio::Menu::new();
+        for (label, action) in [("Reload", "reload-tab"), ("Home page", "home-tab")] {
+            rest.append(Some(label), Some(&format!("win.{action}::{}", account.id)));
+        }
+        rest.append(Some("Rename and accounts…"), Some("win.accounts"));
+        first.append_section(None, &rest);
+        let menu = gtk::PopoverMenu::from_model(Some(&first));
+        menu.set_parent(&tab);
+        menu.set_has_arrow(false);
+        let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        let m = menu.downgrade();
+        click.connect_pressed(move |g, _, _, _| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(menu) = m.upgrade() {
+                menu.popup();
+            }
+        });
+        tab.add_controller(click);
 
         let status_title = gtk::Label::builder().css_classes(["title"]).build();
         let status_text = gtk::Label::builder().wrap(true).justify(gtk::Justification::Center).build();
@@ -968,14 +1126,25 @@ impl Page {
         let body = gtk::Stack::builder().vexpand(true).build();
         body.add_named(&status, Some("status"));
 
+        let asks = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        container.append(&asks);
+        container.append(&body);
+
         Self {
-            index,
+            id: account.id.clone(),
             site,
+            label: RefCell::default(),
+            notify: Cell::default(),
+            session,
             tab,
+            tab_label,
+            menu,
+            container,
             icon,
             favicon,
             badge,
-            asks: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            asks,
             body,
             status_title,
             status_text,
@@ -986,16 +1155,17 @@ impl Page {
             announced: Cell::default(),
             last_site_note: Cell::default(),
             notes: RefCell::default(),
-            asking_notify: Cell::default(),
             media_allowed: Cell::default(),
         }
     }
 
-    fn container(&self) -> gtk::Box {
-        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        container.append(&self.asks);
-        container.append(&self.body);
-        container
+    fn set_label(&self, label: &str, position: usize) {
+        self.label.replace(label.into());
+        self.tab_label.set_text(label);
+        self.tab.set_tooltip_text(Some(&match position {
+            0..9 => format!("{label} (Ctrl+{})", position + 1),
+            _ => label.into(),
+        }));
     }
 
     fn set_icon(&self, icon: Option<&gdk::Texture>) {
@@ -1060,10 +1230,10 @@ impl Page {
     }
 }
 
-/// One profile for all sites, kept between runs.
-fn open_session() -> webkit::NetworkSession {
-    let data = glib::user_data_dir().join("social-hub");
-    let cache = glib::user_cache_dir().join("social-hub");
+/// A profile kept between runs: the shared one for "", else the account's own.
+fn open_session(account: &str) -> webkit::NetworkSession {
+    let (data, cache) = profile_folders(account);
+    make_private(&glib::user_data_dir().join("social-hub"));
     make_private(&data);
     let session = webkit::NetworkSession::new(data.to_str(), cache.to_str());
     if let (Some(cookies), Some(file)) = (session.cookie_manager(), data.join("cookies.sqlite").to_str()) {
@@ -1074,6 +1244,32 @@ fn open_session() -> webkit::NetworkSession {
         manager.set_favicons_enabled(true);
     }
     session
+}
+
+fn profile_folders(account: &str) -> (PathBuf, PathBuf) {
+    let folder = |base: PathBuf| {
+        let base = base.join("social-hub");
+        if account.is_empty() { base } else { base.join("accounts").join(account) }
+    };
+    (folder(glib::user_data_dir()), folder(glib::user_cache_dir()))
+}
+
+/// Deletes the saved logins of accounts the user removed. `Store::removed`
+/// only ever returns ids of extra accounts, never the shared profile.
+pub fn delete_removed(store: &Store) -> bool {
+    let mut all_gone = true;
+    for id in store.removed() {
+        let (data, cache) = profile_folders(&id);
+        for folder in [data, cache] {
+            if let Err(e) = std::fs::remove_dir_all(&folder)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("social-hub: could not delete {}: {e}", folder.display());
+                all_gone = false;
+            }
+        }
+    }
+    all_gone
 }
 
 /// The folder holds login cookies, so only the user may read it.

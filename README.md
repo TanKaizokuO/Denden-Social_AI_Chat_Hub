@@ -17,9 +17,11 @@ Then open **Social Hub** from the app launcher. `scripts/install.sh --uninstall`
 
 ## How it behaves
 
-- **Loading:** the last used tab and WhatsApp load at start. Other tabs load on first click, then stay loaded.
-- **Links:** links to other websites open in your default browser. A link to one of the other three sites opens in its tab. Login pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
-- **Notifications:** asked once per site, after you log in. Right-click a tab to change it. WhatsApp's own notifications (sender and message) start the next time you open the app, or at once if you turn them on inside WhatsApp too. Until then, and for the other sites, you get a short "3 unread" when the count goes up: they rely on browser push, which WebKitGTK does not have.
+- **First start:** you choose which apps to open and which may notify you. The **+** button brings that screen back. An app you switch off keeps its login.
+- **Several accounts:** add as many accounts of an app as you like. Each has its own tab, name ("WhatsApp Personal", "WhatsApp Business"), login, unread count and notification choice. Removing one deletes its saved login from the computer.
+- **Loading:** the last used tab loads first, then every account that may notify you. Other tabs load on first click, then stay loaded.
+- **Links:** links to other websites open in your default browser. A link to another of the four sites opens in its tab, if you have that app open here. Login pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
+- **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which WebKitGTK does not have, so for them you get a short "3 unread" when the count goes up.
 - **Microphone and camera:** the app asks first. Location and screen sharing are always refused.
 - **Downloads:** saved to your Downloads folder. Existing files are never overwritten.
 - **Closing the window quits the app.** No messages arrive while it is closed.
@@ -27,11 +29,11 @@ Then open **Social Hub** from the app launcher. `scripts/install.sh --uninstall`
 
 | Keys | Action |
 |---|---|
-| Ctrl+1 to Ctrl+4 | Go to a tab |
+| Ctrl+1 to Ctrl+9 | Go to a tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | Alt+Left | Back |
 | Ctrl+R or F5 | Reload |
-| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom, remembered per site |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom, remembered per account |
 | Ctrl+W | Close a login popup |
 | Ctrl+Q | Quit |
 
@@ -41,9 +43,9 @@ Then open **Social Hub** from the app launcher. `scripts/install.sh --uninstall`
 
 | Path | Contents |
 |---|---|
-| `~/.config/social-hub/settings.ini` | Last tab, window size, zoom, notification choices |
+| `~/.config/social-hub/settings.ini` | Accounts and their names and choices, last tab, window size, zoom |
 | `~/.config/social-hub/style.css` | Optional colours; copy names from `data/dark.css` |
-| `~/.local/share/social-hub/` | Logins and site data. Delete it to log out everywhere |
+| `~/.local/share/social-hub/` | Logins and site data; extra accounts are under `accounts/`. Delete it to log out everywhere |
 
 The app follows the desktop's light or dark setting, and so do sites that support it.
 
@@ -52,6 +54,8 @@ The app follows the desktop's light or dark setting, and so do sites that suppor
 | File | Contents |
 |---|---|
 | `src/sites.rs` | The site list and the rules for where links open. Add a site here |
+| `src/accounts.rs` | Accounts and their names |
+| `src/setup.rs` | The start screen |
 | `src/hub.rs` | Window, tabs, notifications, permissions, downloads |
 | `src/theme.rs` | Colours and light/dark |
 | `src/store.rs` | Settings file |

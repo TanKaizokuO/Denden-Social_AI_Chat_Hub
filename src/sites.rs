@@ -3,15 +3,6 @@
 
 use gtk4::glib::{Uri, UriFlags};
 
-/// How to tell that the user has logged in to a site.
-#[derive(Debug)]
-pub enum LoginSign {
-    /// This cookie exists only while logged in.
-    Cookie(&'static str),
-    /// This JavaScript expression is true only while logged in.
-    Script(&'static str),
-}
-
 #[derive(Debug)]
 pub struct Site {
     pub id: &'static str,
@@ -21,10 +12,7 @@ pub struct Site {
     pub domains: &'static [&'static str],
     /// Exact hosts of login providers this site hands over to.
     pub login_hosts: &'static [&'static str],
-    pub login_sign: LoginSign,
-    /// Load as soon as the app starts, even when another tab is showing.
-    pub load_at_start: bool,
-    /// The answer suggested when asking about notifications.
+    /// Whether the start screen suggests notifications.
     pub suggest_notify: bool,
 }
 
@@ -41,11 +29,6 @@ pub static SITES: &[Site] = &[
         home: "https://web.whatsapp.com/",
         domains: &["web.whatsapp.com"],
         login_hosts: &[],
-        login_sign: LoginSign::Script(
-            "!!(localStorage.getItem('last-wid-md') || localStorage.getItem('last-wid') \
-             || document.querySelector('#pane-side'))",
-        ),
-        load_at_start: true,
         suggest_notify: true,
     },
     Site {
@@ -54,8 +37,6 @@ pub static SITES: &[Site] = &[
         home: "https://www.instagram.com/",
         domains: &["instagram.com"],
         login_hosts: &["www.facebook.com", "m.facebook.com", "facebook.com"],
-        login_sign: LoginSign::Cookie("sessionid"),
-        load_at_start: false,
         suggest_notify: false,
     },
     Site {
@@ -67,8 +48,6 @@ pub static SITES: &[Site] = &[
             GOOGLE, GOOGLE_IN, YOUTUBE, APPLE, APPLE_NEW,
             "login.live.com", "login.microsoftonline.com",
         ],
-        login_sign: LoginSign::Cookie("li_at"),
-        load_at_start: false,
         suggest_notify: false,
     },
     Site {
@@ -77,15 +56,9 @@ pub static SITES: &[Site] = &[
         home: "https://x.com/home",
         domains: &["x.com", "twitter.com"],
         login_hosts: &[GOOGLE, GOOGLE_IN, YOUTUBE, APPLE, APPLE_NEW],
-        login_sign: LoginSign::Cookie("auth_token"),
-        load_at_start: false,
         suggest_notify: false,
     },
 ];
-
-pub fn index_of(id: &str) -> Option<usize> {
-    SITES.iter().position(|s| s.id.eq_ignore_ascii_case(id))
-}
 
 /// Where a URL should open.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -197,6 +170,10 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn index_of(id: &str) -> Option<usize> {
+        SITES.iter().position(|s| s.id == id)
+    }
 
     fn go(from: &str, url: &str) -> Dest {
         classify(&SITES[index_of(from).unwrap()], url)

@@ -44,3 +44,37 @@ window.hub .page { background: @hub_page; }
 .hub popover.menu check:checked {
   background: @hub_badge; color: @hub_badge_fg; -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
   border-color: @hub_badge; }
+
+.hub .setup { margin: 32px; padding: 28px 32px; border-radius: 16px; background: @hub_popover; border: 1px solid @hub_line; }
+.hub .setup label { color: @hub_fg; }
+.hub .setup .title { font-size: 20px; font-weight: 700; }
+.hub .setup .muted { color: @hub_muted; }
+.hub .setup .row { padding: 6px 0; min-height: 34px; }
+.hub .setup .heads { padding-top: 18px; }
+.hub .setup .buttons { padding-top: 18px; }
+.hub .setup .letter { min-width: 20px; min-height: 20px; }
+.hub .setup entry {
+  background: @hub_hover; color: @hub_fg; border: 1px solid @hub_line; box-shadow: none; outline: none;
+  border-radius: 8px; min-height: 30px; padding: 0 10px;
+}
+.hub .setup entry:focus-within { border-color: @hub_muted; }
+.hub .setup entry placeholder { color: @hub_muted; opacity: 0.7; }
+.hub .setup button {
+  background: @hub_hover; color: @hub_fg; border: 1px solid @hub_line; box-shadow: none; text-shadow: none;
+  padding: 4px 14px; border-radius: 8px;
+}
+.hub .setup button:hover { background: @hub_active; }
+.hub .setup button.suggested, .hub .setup button.suggested label { background: @hub_badge; color: @hub_badge_fg; }
+.hub .setup button:disabled { opacity: 0.4; }
+.hub .setup button:focus-visible, .hub .setup switch:focus-visible { box-shadow: 0 0 0 2px @hub_muted; }
+.hub .setup switch {
+  background: @hub_active; border: 1px solid @hub_line; box-shadow: none; outline: none;
+  border-radius: 999px; padding: 0; min-width: 40px;
+}
+.hub .setup switch:checked { background: @hub_badge; }
+.hub .setup switch slider {
+  background: @hub_muted; border: none; box-shadow: none; outline: none;
+  border-radius: 999px; min-width: 16px; min-height: 16px; margin: 3px;
+}
+.hub .setup switch:checked slider { background: @hub_badge_fg; }
+.hub .setup switch:disabled { opacity: 0.4; }

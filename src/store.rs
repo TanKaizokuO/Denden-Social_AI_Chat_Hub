@@ -1,5 +1,9 @@
-//! Small settings file: last tab, window size, and per-site zoom and notifications.
+//! Small settings file: last tab, window size, and the accounts with their choices.
 
+use crate::{
+    accounts::{Account, site_of},
+    sites::{SITES, Site},
+};
 use gtk4::glib::{self, KeyFile, KeyFileFlags};
 use std::{cell::RefCell, fs, path::PathBuf};
 
@@ -53,12 +57,65 @@ impl Store {
         });
     }
 
-    /// `None` means the user has not been asked yet.
-    pub fn notify(&self, site: &str) -> Option<bool> {
-        self.file.borrow().boolean(site, "notify").ok()
+    /// `None` until the user has been through the start screen once.
+    pub fn accounts(&self) -> Option<Vec<Account>> {
+        let f = self.file.borrow();
+        let ids = f.string("accounts", "list").ok()?;
+        let accounts = ids.split(',').filter_map(|id| {
+            Some(Account {
+                id: id.into(),
+                site: site_of(id)?,
+                name: f.string(id, "name").map(Into::into).unwrap_or_default(),
+                open: f.boolean(id, "open").unwrap_or(true),
+                notify: f.boolean(id, "notify").unwrap_or(false),
+            })
+        });
+        Some(accounts.collect::<Vec<_>>()).filter(|a| !a.is_empty())
     }
-    pub fn set_notify(&self, site: &str, on: bool) {
-        self.change(|f| f.set_boolean(site, "notify", on));
+
+    /// What the start screen shows the first time. Keeps notification choices
+    /// made in versions that had no start screen.
+    pub fn suggested_accounts(&self) -> Vec<Account> {
+        let f = self.file.borrow();
+        let known = |s: &Site| f.boolean(s.id, "notify").unwrap_or(s.suggest_notify);
+        SITES.iter().map(|s| Account { notify: known(s), ..Account::first(s) }).collect()
+    }
+
+    /// The number for the next extra account. It only ever goes up.
+    pub fn next_number(&self) -> u32 {
+        self.file.borrow().integer("accounts", "next").ok().and_then(|n| n.try_into().ok()).unwrap_or(2).max(2)
+    }
+
+    pub fn set_accounts(&self, accounts: &[Account], next_number: u32) {
+        let old = self.accounts().unwrap_or_default();
+        let mut removed = self.removed();
+        removed.extend(old.into_iter().filter(|o| accounts.iter().all(|a| a.id != o.id)).map(|o| o.id));
+        self.change(|f| {
+            for id in &removed {
+                let _ = f.remove_group(id);
+            }
+            f.set_string("accounts", "removed", &removed.join(","));
+            f.set_string("accounts", "list", &accounts.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(","));
+            f.set_integer("accounts", "next", next_number as i32);
+            for a in accounts {
+                f.set_string(&a.id, "name", &a.name);
+                f.set_boolean(&a.id, "open", a.open);
+                f.set_boolean(&a.id, "notify", a.notify);
+            }
+        });
+    }
+
+    /// Removed extra accounts whose saved login still has to be deleted.
+    pub fn removed(&self) -> Vec<String> {
+        let list = self.file.borrow().string("accounts", "removed").unwrap_or_default();
+        list.split(',').filter(|id| site_of(id).is_some_and(|s| s.id != *id)).map(Into::into).collect()
+    }
+    pub fn clear_removed(&self) {
+        self.change(|f| f.set_string("accounts", "removed", ""));
+    }
+
+    pub fn set_notify(&self, id: &str, on: bool) {
+        self.change(|f| f.set_boolean(id, "notify", on));
     }
 
     pub fn zoom(&self, site: &str) -> f64 {
