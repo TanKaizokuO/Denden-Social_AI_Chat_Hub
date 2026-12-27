@@ -1,0 +1,46 @@
+window.hub { background: @hub_bar; color: @hub_fg; }
+window.hub .page { background: @hub_page; }
+
+.hub .bar { padding: 5px 8px; border-bottom: 1px solid @hub_line; }
+.hub .bar button {
+  background: none; border: none; box-shadow: none; outline: none; text-shadow: none;
+  color: @hub_muted; min-height: 30px; padding: 0 12px; border-radius: 8px;
+}
+.hub .bar button.tool { min-width: 30px; padding: 0; }
+.hub .bar button:hover { background: @hub_hover; color: @hub_fg; }
+.hub .bar button:checked { background: @hub_active; color: @hub_fg; }
+.hub .bar button:disabled { opacity: 0.35; }
+.hub .bar button:focus-visible { box-shadow: inset 0 0 0 2px @hub_muted; }
+
+.hub .letter {
+  font-size: 11px; font-weight: 700; min-width: 16px; min-height: 16px;
+  border-radius: 4px; background: @hub_active; color: @hub_fg;
+}
+.hub .badge {
+  font-size: 11px; font-weight: 700; min-width: 10px; padding: 1px 5px;
+  border-radius: 999px; background: @hub_badge; color: @hub_badge_fg;
+}
+
+.hub .ask { padding: 8px 14px; border-bottom: 1px solid @hub_line; background: @hub_popover; }
+.hub .ask button, .hub .toast button, .hub .status button {
+  background: @hub_hover; color: @hub_fg; border: 1px solid @hub_line; box-shadow: none;
+  text-shadow: none; padding: 4px 14px; border-radius: 8px;
+}
+.hub .ask button:hover, .hub .toast button:hover, .hub .status button:hover { background: @hub_active; }
+.hub .ask button.suggested { background: @hub_badge; color: @hub_badge_fg; }
+
+.hub .toast {
+  margin: 16px; padding: 8px 8px 8px 16px; border-radius: 12px;
+  background: @hub_popover; color: @hub_fg; border: 1px solid @hub_line;
+}
+.hub .status label { color: @hub_muted; }
+.hub .status .title { color: @hub_fg; font-size: 18px; font-weight: 700; }
+
+.hub popover.menu contents { background: @hub_popover; color: @hub_fg; border: 1px solid @hub_line; }
+.hub popover.menu modelbutton:hover { background: @hub_hover; }
+.hub popover.menu check {
+  background: none; border: 1px solid @hub_muted; color: @hub_fg; -gtk-icon-size: 12px; box-shadow: none; border-radius: 4px;
+}
+.hub popover.menu check:checked {
+  background: @hub_badge; color: @hub_badge_fg; -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+  border-color: @hub_badge; }

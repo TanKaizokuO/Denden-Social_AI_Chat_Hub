@@ -1,0 +1,10 @@
+@define-color hub_bar rgba(18, 20, 28, 0.94);
+@define-color hub_page #12141C;
+@define-color hub_fg #ECEFF5;
+@define-color hub_muted #B7C0D0;
+@define-color hub_line rgba(211, 220, 235, 0.16);
+@define-color hub_hover rgba(211, 220, 235, 0.08);
+@define-color hub_active rgba(211, 220, 235, 0.18);
+@define-color hub_badge #D3DCEB;
+@define-color hub_badge_fg #12141C;
+@define-color hub_popover #1E2230;
