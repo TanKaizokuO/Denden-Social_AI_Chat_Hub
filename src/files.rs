@@ -1,7 +1,7 @@
 //! Files on their way to a site: pasted ones and those picked in the file window.
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
 use webkit6::{self as webkit, javascriptcore as jsc};
 
 /// The script world and the message only `paste.js` can use.
@@ -20,6 +20,11 @@ const IMAGES: [(&str, &str); 4] = [
 
 /// GTK's own size for the file window shows six rows.
 const PICKER_SIZE: (i32, i32) = (960, 640);
+
+/// A Flatpak sees the Downloads folder and what the user picks, nothing else.
+fn in_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
 
 // ---- Pasting -------------------------------------------------------------------
 
@@ -89,7 +94,13 @@ async fn read_files(files: &[gio::File]) -> Result<Vec<Packed>, glib::Error> {
     let mut total = 0;
     for file in files {
         let wanted = "standard::type,standard::size,standard::content-type,standard::display-name";
-        let info = file.query_info_future(wanted, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await?;
+        let info = match file.query_info_future(wanted, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await {
+            Err(e) if in_flatpak() && e.matches(gio::IOErrorEnum::NotFound) => {
+                let text = "Denden cannot see that file's folder. Use the site's attach button.";
+                return Err(glib::Error::new(gio::IOErrorEnum::NotFound, text));
+            }
+            info => info?,
+        };
         if info.file_type() != gio::FileType::Regular {
             continue;
         }
@@ -118,9 +129,13 @@ pub struct Picker {
 }
 
 impl Picker {
-    /// WebKit's own file window is tiny and opens on "Recent".
+    /// WebKit's own file window is tiny and opens on "Recent". Returns false to
+    /// leave it to WebKit: in a Flatpak only the system's window sees the user's files.
     #[allow(deprecated)] // the newer gtk::FileDialog cannot be given a size
-    pub fn run(&self, parent: Option<&gtk::Window>, request: &webkit::FileChooserRequest) {
+    pub fn run(&self, parent: Option<&gtk::Window>, request: &webkit::FileChooserRequest) -> bool {
+        if in_flatpak() {
+            return false;
+        }
         let many = request.selects_multiple();
         let dialog = gtk::FileChooserDialog::builder()
             .title(if many { "Select files" } else { "Select a file" })
@@ -166,6 +181,7 @@ impl Picker {
         let (width, height) = dialog.default_size();
         dialog.set_default_size(width.max(PICKER_SIZE.0), height.max(PICKER_SIZE.1));
         dialog.present();
+        true
     }
 }
 

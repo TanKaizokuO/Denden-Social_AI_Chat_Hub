@@ -9,7 +9,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build
 scripts/install.sh      # release build into ~/.local
-scripts/package.sh all  # .deb, .rpm and Arch packages into dist/
+scripts/package.sh all  # .deb, .rpm, Arch and Flatpak packages into dist/
 ```
 
 All three cargo commands must pass before a commit.
@@ -39,6 +39,11 @@ All three cargo commands must pass before a commit.
 - Every site is allowed to notify when WebKit starts. `Hub::notify` applies the user's choice.
 - A paste event carries no image and no copied files. `src/paste.js` asks the app for them and pastes again. It runs in its own script world: never let the page's own scripts reach that message, or a site could read the clipboard. Copied files are only handed over when another app copied them.
 - A web view's signal handlers hold its `Page`. `Hub::close_page` has to drop the view, or neither is freed.
+
+## Flatpak
+
+- It may only see the Downloads folder. Do not ask for more: other files come in through the system's file window, so `Picker::run` steps aside there.
+- Its runtime version is in `packaging/flatpak`. Move it on before GNOME ends that version.
 
 ## Testing by hand
 

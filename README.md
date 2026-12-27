@@ -40,17 +40,20 @@ before you install.
    - Debian 13, Ubuntu 24.04, Linux Mint 22, or newer, and systems based on them: the .deb file
    - Fedora 45 or newer: the .rpm file
    - Arch and systems based on it: the .pkg.tar.zst file
-   For any other system, do not force a package. Ask me whether to build it from source,
-   as the README explains.
+   - Any other system, or an older version of these: the .flatpak file, if `flatpak` is
+     installed. If it is not, ask me before you install it.
 3. Download that file and SHA256SUMS into a new temporary folder, and run
    `sha256sum -c SHA256SUMS --ignore-missing` there. Stop if the check fails.
 4. Install the file with the system's package manager, so the libraries it needs come with it:
    `sudo apt install ./<file>`, `sudo dnf install ./<file>` or `sudo pacman -U ./<file>`.
+   The Flatpak needs no sudo: `flatpak install --user ./<file>`.
    Show me the command first. Never ask me for my password: if you cannot run sudo, give me the
    command to run in a terminal myself.
-5. Check that `command -v denden` finds the program.
+5. Check that `command -v denden` finds the program, or for the Flatpak that
+   `flatpak info io.github.TanKaizokuO.Denden` does.
 6. Tell me how to open it ("Denden" in the app launcher) and how to remove it. I will sign in
-   to my accounts myself: do not open ~/.local/share/denden, which holds my logins.
+   to my accounts myself: do not open ~/.local/share/denden or
+   ~/.var/app/io.github.TanKaizokuO.Denden, which hold my logins.
 ```
 
 Prefer to do it by hand? See [Install it yourself](#install-it-yourself).
@@ -126,8 +129,17 @@ Download the file for your system from the [latest release](https://github.com/T
 | Debian 13, Ubuntu 24.04, Linux Mint 22, or newer | `sudo apt install ./denden_*_amd64.deb` |
 | Fedora 45 or newer | `sudo dnf install ./denden-*.x86_64.rpm` |
 | Arch | `sudo pacman -U ./denden-*-x86_64.pkg.tar.zst` |
+| Any other Linux with [Flatpak](https://flatpak.org/setup/) | `flatpak install --user ./denden-*-x86_64.flatpak` |
 
 The packages are for 64-bit Intel and AMD computers. Then open **Denden** from the app launcher. Your logins stay when you remove it.
+
+The Flatpak brings its own libraries, so it also runs on older systems. The first install downloads them from Flathub. It is
+walled off from the rest of your files, which changes a few things:
+
+- It keeps its own logins and settings, apart from those of the other packages.
+- The attach button opens your system's own file window.
+- Files copied in a file manager may only paste from the Downloads folder. Copied images paste from anywhere.
+- There is no Token Ledger tab.
 
 <details>
 <summary><b>Build it from source</b></summary>
@@ -148,6 +160,7 @@ scripts/install.sh           # for your user only, no root; --uninstall removes 
 | `scripts/package.sh deb` | Builds the Debian package into `dist/`, on a Debian-based system |
 | `scripts/package.sh rpm` | Builds the Fedora package in a Docker container |
 | `scripts/package.sh arch` | Builds the Arch package in a Docker container |
+| `scripts/package.sh flatpak` | Builds the Flatpak. Needs `org.flatpak.Builder`, `org.gnome.Sdk//51` and `org.freedesktop.Sdk.Extension.rust-stable//26.08` from Flathub |
 | `cargo test` | Runs the tests |
 
 On Arch, `makepkg -si` in `packaging/arch` works too. Use a package or `scripts/install.sh`, not both.
@@ -184,6 +197,8 @@ Denden has no server of its own. What it saves is in your home folder:
 | `~/.config/denden/style.css` | Your own colours, if you make any |
 | `~/.cache/token-ledger/` | The last Token Ledger page and its build folder |
 
+The Flatpak keeps the first three in `~/.var/app/io.github.TanKaizokuO.Denden/`, under `data/denden/` and `config/denden/`.
+
 <details>
 <summary><b>Project layout</b></summary>
 
@@ -197,7 +212,7 @@ src/ledger.rs     builds the Token Ledger page
 src/theme.rs      colours, dark and light
 src/store.rs      settings file
 data/             styles, icons and the launcher entry
-packaging/        Fedora and Arch package recipes
+packaging/        Fedora, Arch and Flatpak package recipes
 scripts/          install and package scripts
 ```
 

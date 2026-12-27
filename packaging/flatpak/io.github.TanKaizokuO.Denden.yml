@@ -1,0 +1,36 @@
+# Built by scripts/package.sh flatpak
+id: io.github.TanKaizokuO.Denden
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: denden
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Downloads are saved there. Other files come in through the system's file window.
+  - --filesystem=xdg-download
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  - name: denden
+    buildsystem: simple
+    build-options:
+      # Cargo fetches the crates that Cargo.lock names.
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/denden/cargo
+    build-commands:
+      - cargo test --release --locked
+      - cargo build --release --locked
+      - PREFIX=/app scripts/stage.sh /
+      - install -Dm644 LICENSE /app/share/licenses/io.github.TanKaizokuO.Denden/LICENSE
+    sources:
+      - type: archive
+        path: denden.tar.gz

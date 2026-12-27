@@ -767,8 +767,7 @@ impl Hub {
         let hub = Rc::downgrade(self);
         view.connect_run_file_chooser(move |view, request| {
             let Some(hub) = hub.upgrade() else { return false };
-            hub.picker.run(view.root().and_downcast_ref::<gtk::Window>(), request);
-            true
+            hub.picker.run(view.root().and_downcast_ref::<gtk::Window>(), request)
         });
 
         // Sites look this up first, and show their own request when it is not granted.

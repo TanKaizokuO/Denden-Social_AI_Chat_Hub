@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build installable packages into dist/.
-# Usage: scripts/package.sh [deb|rpm|arch|all]
+# Usage: scripts/package.sh [deb|rpm|arch|flatpak|all]
 # deb is built on this system, which has to be Debian-based. rpm and arch are
 # built in Docker containers of those systems, against their own libraries.
+# flatpak needs org.flatpak.Builder, org.gnome.Sdk and the rust-stable extension.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -79,9 +80,22 @@ arch() {
   cp "$work"/arch/denden-*.pkg.tar.zst dist/
 }
 
+flatpak_bundle() {
+  local id=io.github.TanKaizokuO.Denden
+  mkdir -p "$work/flatpak"
+  source_archive "$work/flatpak"
+  mv "$work/flatpak/denden-$version.tar.gz" "$work/flatpak/denden.tar.gz"
+  cp "packaging/flatpak/$id.yml" "$work/flatpak/"
+  (cd "$work/flatpak" && flatpak run --filesystem="$work" org.flatpak.Builder \
+    --user --disable-rofiles-fuse --force-clean --repo=repo build "$id.yml")
+  flatpak build-bundle "$work/flatpak/repo" "dist/denden-$version-$(uname -m).flatpak" "$id" \
+    --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+}
+
 case "${1:-all}" in
   deb|rpm|arch) "$1" ;;
-  all) deb; rpm; arch ;;
-  *) echo "usage: scripts/package.sh [deb|rpm|arch|all]" >&2; exit 2 ;;
+  flatpak) flatpak_bundle ;;
+  all) deb; rpm; arch; flatpak_bundle ;;
+  *) echo "usage: scripts/package.sh [deb|rpm|arch|flatpak|all]" >&2; exit 2 ;;
 esac
 ls -1 dist
