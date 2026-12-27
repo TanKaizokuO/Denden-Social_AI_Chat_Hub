@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "denden"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "gtk4",
  "webkit6",
