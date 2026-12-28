@@ -2,9 +2,11 @@
 
 use crate::{
     accounts::{Account, site_of},
-    ledger,
     sites::{SITES, Site},
 };
+#[cfg(target_os = "macos")]
+use crate::keyfile::{KeyFile, KeyFileFlags};
+#[cfg(not(target_os = "macos"))]
 use gtk4::glib::{self, KeyFile, KeyFileFlags};
 use std::{cell::RefCell, fs, path::PathBuf};
 
@@ -13,12 +15,22 @@ pub struct Store {
     path: PathBuf,
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn config_dir() -> PathBuf {
     glib::user_config_dir().join("denden")
 }
 
+#[cfg(target_os = "macos")]
+pub fn config_dir() -> PathBuf {
+    std::env::home_dir().unwrap_or_default().join("Library/Application Support/Denden")
+}
+
 fn is_offered(site: &Site) -> bool {
-    !site.local || ledger::available()
+    #[cfg(not(target_os = "macos"))]
+    let local = crate::ledger::available();
+    #[cfg(target_os = "macos")]
+    let local = false; // the Token Ledger is only on Linux so far
+    !site.local || local
 }
 
 impl Store {
@@ -44,17 +56,19 @@ impl Store {
     }
 
     pub fn last_tab(&self) -> Option<String> {
-        self.file.borrow().string("window", "tab").ok().map(Into::into)
+        self.file.borrow().string("window", "tab").ok().map(|s| s.to_string())
     }
     pub fn set_last_tab(&self, id: &str) {
         self.change(|f| f.set_string("window", "tab", id));
     }
 
+    #[cfg(not(target_os = "macos"))] // macOS keeps it itself
     pub fn window_size(&self) -> (i32, i32) {
         let f = self.file.borrow();
         let get = |key, default| f.integer("window", key).ok().filter(|v| *v >= 300).unwrap_or(default);
         (get("width", 1200), get("height", 800))
     }
+    #[cfg(not(target_os = "macos"))]
     pub fn set_window_size(&self, (w, h): (i32, i32)) {
         self.change(|f| {
             f.set_integer("window", "width", w);
@@ -70,7 +84,7 @@ impl Store {
             Some(Account {
                 id: id.into(),
                 site: site_of(id)?,
-                name: f.string(id, "name").map(Into::into).unwrap_or_default(),
+                name: f.string(id, "name").map(|s| s.to_string()).unwrap_or_default(),
                 open: f.boolean(id, "open").unwrap_or(true),
                 notify: f.boolean(id, "notify").unwrap_or(false),
             })
@@ -124,7 +138,7 @@ impl Store {
     /// Removed extra accounts whose saved login still has to be deleted.
     pub fn removed(&self) -> Vec<String> {
         let list = self.file.borrow().string("accounts", "removed").unwrap_or_default();
-        list.split(',').filter(|id| site_of(id).is_some_and(|s| s.id != *id)).map(Into::into).collect()
+        list.split(',').filter(|id| site_of(id).is_some_and(|s| s.id != *id)).map(|s| s.to_string()).collect()
     }
     pub fn clear_removed(&self) {
         self.change(|f| f.set_string("accounts", "removed", ""));

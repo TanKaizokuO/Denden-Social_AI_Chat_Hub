@@ -47,6 +47,20 @@ pub fn site_of(id: &str) -> Option<&'static Site> {
     })
 }
 
+/// A fixed UUID for an account id: macOS names saved logins that way. It must
+/// never change, or the account would be signed out.
+#[cfg(any(test, target_os = "macos"))]
+pub fn uuid(id: &str) -> [u8; 16] {
+    // FNV-1a, twice with different starts. Ids are short and never secret.
+    let hash = |start: u64| id.bytes().fold(start, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    let mut bytes = [0; 16];
+    bytes[..8].copy_from_slice(&hash(0xcbf2_9ce4_8422_2325).to_be_bytes());
+    bytes[8..].copy_from_slice(&hash(0x6c62_272e_07bb_0142).to_be_bytes());
+    bytes[6] = bytes[6] & 0x0f | 0x80; // version 8: made by the app's own rule
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    bytes
+}
+
 /// Trims names and gives accounts that would look the same a number.
 pub fn tidy(accounts: &mut [Account]) {
     for i in 0..accounts.len() {
@@ -83,6 +97,15 @@ mod tests {
         assert_eq!(named(&[""]), ["WhatsApp"]);
         assert_eq!(named(&["", "", ""]), ["WhatsApp", "WhatsApp 2", "WhatsApp 3"]);
         assert_eq!(named(&["  My   work ", "my work"]), ["WhatsApp My work", "WhatsApp my work 2"]);
+    }
+
+    #[test]
+    fn uuids_never_change() {
+        let ids = ["whatsapp-2", "whatsapp-3", "x-2", "x-12"].map(uuid);
+        assert_eq!(u128::from_be_bytes(ids[0]), 0x1d22_2f9f_90e6_8e84_9243_334c_f64f_19ff);
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!ids[..i].contains(id));
+        }
     }
 
     #[test]

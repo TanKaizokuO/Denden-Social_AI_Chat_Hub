@@ -1,0 +1,71 @@
+# Builds what cannot be built on an ordinary Linux computer: the Mac app and
+# the packages for ARM Linux. The files are kept with the run, and
+# publishing them is a separate step done by hand.
+name: Mac and ARM packages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: scripts/package.sh mac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: dist/*
+          if-no-files-found: error
+
+  arm-deb-rpm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev dpkg-dev
+      - run: cargo test --locked
+      - run: scripts/package.sh deb
+      - run: scripts/package.sh rpm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm-deb-rpm
+          path: dist/*
+          if-no-files-found: error
+
+  arm-flatpak:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y flatpak
+      # Ubuntu blocks the sandbox that the build runs in unless this is off.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install the build tools
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.flatpak.Builder
+          dbus-run-session flatpak run --filesystem="$PWD" org.flatpak.Builder --user \
+            --install-deps-from=flathub --install-deps-only build-deps packaging/flatpak/io.github.TanKaizokuO.Denden.yml
+          rm -rf build-deps .flatpak-builder
+      - run: dbus-run-session scripts/package.sh flatpak
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm-flatpak
+          path: dist/*
+          if-no-files-found: error

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build installable packages into dist/.
-# Usage: scripts/package.sh [deb|rpm|arch|flatpak|all]
+# Usage: scripts/package.sh [deb|rpm|arch|flatpak|all|mac]
 # deb is built on this system, which has to be Debian-based. rpm and arch are
 # built in Docker containers of those systems, against their own libraries.
 # flatpak needs org.flatpak.Builder, org.gnome.Sdk and the rust-stable extension.
+# mac is built on a Mac, for both Apple Silicon and Intel. The rest is for Linux.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -92,10 +93,28 @@ flatpak_bundle() {
     --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 }
 
+mac() {
+  export MACOSX_DEPLOYMENT_TARGET=14.0 # the same as in Info.plist
+  local target app="$work/mac/Denden.app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    cargo build --release --locked --target "$target"
+  done
+  lipo -create -output "$app/Contents/MacOS/denden" \
+    target/{aarch64,x86_64}-apple-darwin/release/denden
+  sed "s/@VERSION@/$version/" packaging/mac/Info.plist > "$app/Contents/Info.plist"
+  cp packaging/mac/Denden.icns "$app/Contents/Resources/"
+  # "-" signs without an Apple developer account. Apple Silicon runs nothing unsigned.
+  codesign --force --sign - "$app"
+  codesign --verify --strict "$app"
+  ln -s /Applications "$work/mac/Applications"
+  hdiutil create -quiet -volname Denden -srcfolder "$work/mac" -format UDZO -ov "dist/Denden-$version-mac.dmg"
+}
+
 case "${1:-all}" in
-  deb|rpm|arch) "$1" ;;
+  deb|rpm|arch|mac) "$1" ;;
   flatpak) flatpak_bundle ;;
   all) deb; rpm; arch; flatpak_bundle ;;
-  *) echo "usage: scripts/package.sh [deb|rpm|arch|flatpak|all]" >&2; exit 2 ;;
+  *) echo "usage: scripts/package.sh [deb|rpm|arch|flatpak|all|mac]" >&2; exit 2 ;;
 esac
 ls -1 dist

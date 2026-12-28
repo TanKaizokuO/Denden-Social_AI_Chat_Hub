@@ -1,18 +1,36 @@
 mod accounts;
-mod files;
-mod hub;
-mod ledger;
-mod setup;
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod keyfile;
 mod sites;
 mod store;
-mod theme;
 
-use gtk4::{self as gtk, gio, glib, prelude::*};
-use std::{cell::RefCell, rc::Rc};
+#[cfg(target_os = "macos")]
+mod mac;
+
+#[cfg(not(target_os = "macos"))]
+mod files;
+#[cfg(not(target_os = "macos"))]
+mod hub;
+#[cfg(not(target_os = "macos"))]
+mod ledger;
+#[cfg(not(target_os = "macos"))]
+mod setup;
+#[cfg(not(target_os = "macos"))]
+mod theme;
 
 pub const APP_ID: &str = "io.github.TanKaizokuO.Denden";
 
-fn main() -> glib::ExitCode {
+#[cfg(target_os = "macos")]
+fn main() {
+    mac::run();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() -> gtk4::glib::ExitCode {
+    use gtk4::{self as gtk, gio, glib, prelude::*};
+    use std::{cell::RefCell, rc::Rc};
+
     glib::set_application_name("Denden");
     let app = gtk::Application::builder()
         .application_id(APP_ID)

@@ -1,7 +1,7 @@
 //! The fixed list of sites, and the rules for where a link may open.
 //! To add a site, add one entry to `SITES`. Nothing else changes.
 
-use gtk4::glib::{Uri, UriFlags};
+use url::Url;
 
 #[derive(Debug)]
 pub struct Site {
@@ -94,6 +94,7 @@ pub static SITES: &[Site] = &[
 ];
 
 /// The scheme of `ledger`'s address. Only its own tab is ever served.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const LEDGER_SCHEME: &str = "token-ledger";
 
 /// Where a URL should open.
@@ -119,29 +120,29 @@ pub fn classify(from: &Site, url: &str) -> Dest {
     if from.local && url.starts_with(from.home) {
         return Dest::Here;
     }
-    let Ok(uri) = Uri::parse(url, UriFlags::PARSE_RELAXED | UriFlags::ENCODED) else {
+    let Ok(uri) = Url::parse(url) else {
         return Dest::Blocked;
     };
-    match uri.scheme().to_ascii_lowercase().as_str() {
+    match uri.scheme() {
         "http" | "https" => {}
         "about" | "blob" | "data" => return Dest::Here,
         "mailto" | "tel" => return Dest::Browser,
         _ => return Dest::Blocked,
     }
-    let host = uri.host().map(|h| h.to_ascii_lowercase()).unwrap_or_default();
-    let path = uri.path().to_string();
+    let host = uri.host_str().unwrap_or_default();
+    let path = uri.path();
 
     if host.is_empty() {
         Dest::Blocked
-    } else if leaves_site(&host, &path) {
+    } else if leaves_site(host, path) {
         Dest::Browser
-    } else if owns(from, &host) {
+    } else if owns(from, host) {
         Dest::Here
-    } else if from.login_hosts.contains(&host.as_str())
-        && (!host.ends_with("facebook.com") || is_facebook_login(&path))
+    } else if from.login_hosts.contains(&host)
+        && (!host.ends_with("facebook.com") || is_facebook_login(path))
     {
         Dest::Login
-    } else if let Some(i) = SITES.iter().position(|s| owns(s, &host)) {
+    } else if let Some(i) = SITES.iter().position(|s| owns(s, host)) {
         Dest::Tab(i)
     } else {
         Dest::Browser
@@ -270,6 +271,7 @@ mod tests {
             "https://accounts.google.com.evil.com/",
             "https://notx.com/",
             "https://x.com@evil.com/",
+            "https://evil.com\\@x.com/",
         ] {
             assert_eq!(go("x", url), Dest::Browser, "{url}");
         }
