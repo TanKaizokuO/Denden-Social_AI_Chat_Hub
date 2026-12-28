@@ -149,6 +149,9 @@ The Mac app runs on both Apple Silicon and Intel. Then open **Denden** from the 
 **The first start on a Mac.** Denden is not registered with Apple, so macOS says it cannot check the app. Open it once, close that message, go to
 System Settings → Privacy & Security, scroll down and choose **Open Anyway**. This is needed once per version.
 
+At the first start macOS also asks, in the top right corner, whether Denden may send notifications. If you miss it, switch them on in
+System Settings → Notifications → Denden.
+
 The Mac app is a window of its own around Safari's web engine, with the same sites, accounts and rules. It has a standard Mac look instead
 of the glass, and no Token Ledger tab.
 

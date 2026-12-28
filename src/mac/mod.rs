@@ -1195,15 +1195,17 @@ impl Hub {
     }
 
     fn set_media(&self, page: &Rc<Page>, allowed: (bool, bool)) {
+        let before = self.ivars().store.media(&page.id);
         self.ivars().store.set_media(&page.id, allowed);
         self.set_menu(page);
-        // Taking it back also stops a recording that is running.
+        // Taking it back also stops a recording that is running. Only then:
+        // stopping the camera would cancel a request for the microphone.
         if let Some(view) = &*page.view.borrow() {
             unsafe {
-                if !allowed.0 {
+                if before.0 && !allowed.0 {
                     view.setMicrophoneCaptureState_completionHandler(WKMediaCaptureState::None, None);
                 }
-                if !allowed.1 {
+                if before.1 && !allowed.1 {
                     view.setCameraCaptureState_completionHandler(WKMediaCaptureState::None, None);
                 }
             }
