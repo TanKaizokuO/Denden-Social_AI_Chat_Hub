@@ -12,7 +12,14 @@ scripts/install.sh      # release build into ~/.local
 scripts/package.sh all  # .deb, .rpm, Arch and Flatpak packages into dist/
 ```
 
-All three cargo commands must pass before a commit.
+All three cargo commands must pass before a commit. After a change to `src/mac`, `sites`, `accounts`, `store` or `keyfile`, also check the
+Mac app. That works on Linux once `rustup target add aarch64-apple-darwin` has run:
+
+```sh
+cargo clippy --target aarch64-apple-darwin -- -D warnings
+```
+
+Building and running it needs a Mac. `.github/workflows/packages.yml` builds it on GitHub, and the ARM Linux packages too. It publishes nothing.
 
 ## Decisions to keep
 
@@ -39,6 +46,15 @@ All three cargo commands must pass before a commit.
 - Every site is allowed to notify when WebKit starts. `Hub::notify` applies the user's choice.
 - A paste event carries no image and no copied files. `src/paste.js` asks the app for them and pastes again. It runs in its own script world: never let the page's own scripts reach that message, or a site could read the clipboard. Copied files are only handed over when another app copied them.
 - A web view's signal handlers hold its `Page`. `Hub::close_page` has to drop the view, or neither is freed.
+
+## Mac
+
+- A separate window (`src/mac`) on Apple's own web view, chosen by the owner. Do not merge it with the GTK one or move both to a framework.
+- Behaviour follows `hub.rs`. Change both when a rule changes.
+- `accounts::uuid` names an extra account's saved login. Changing it signs people out.
+- The bundle id decides where macOS keeps logins. Never change it.
+- Blocks that macOS may free on another thread must not hold the hub or a page. Go through `HUB` instead.
+- Not signed with an Apple developer account, so the first start needs "Open Anyway".
 
 ## Flatpak
 

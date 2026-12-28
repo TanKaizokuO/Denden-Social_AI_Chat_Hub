@@ -123,7 +123,9 @@ impl Setup {
         let cancel = button("Cancel", sel!(setupCancel:), 0);
         cancel.setKeyEquivalent(ns_string!("\u{1b}"));
         cancel.setHidden(first_time);
-        let buttons = NSStackView::stackViewWithViews(&NSArray::from_slice(&[&**cancel as &NSView, &start]), mtm);
+        let buttons = NSStackView::stackViewWithViews(&NSArray::new(), mtm);
+        buttons.addView_inGravity(&cancel, NSStackViewGravity::Trailing);
+        buttons.addView_inGravity(&start, NSStackViewGravity::Trailing);
 
         let card = NSStackView::stackViewWithViews(
             &NSArray::from_slice(&[&**title as &NSView, &text, &grid, &buttons]), mtm,
@@ -142,6 +144,7 @@ impl Setup {
         space.addSubview(&card);
         let root = NSScrollView::new(mtm);
         root.setHasVerticalScroller(true);
+        root.setAutohidesScrollers(true);
         root.setDrawsBackground(false);
         root.setDocumentView(Some(&space));
         let clip = root.contentView();
