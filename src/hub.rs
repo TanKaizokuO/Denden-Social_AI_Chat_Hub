@@ -23,6 +23,10 @@ use webkit6::{self as webkit, prelude::*};
 const SETTLE: Duration = Duration::from_secs(20);
 /// Sites blink their titles, so a lower count must hold this long to be believed.
 const BLINK: Duration = Duration::from_secs(3);
+/// A pointer that rests on a tab this long is about to click it.
+const REST: Duration = Duration::from_millis(120);
+/// The next account loads after this many seconds, even when a page is still loading.
+const TURN: u32 = 8;
 
 struct Page {
     /// The account's id. Unlike its label, it never changes.
@@ -319,15 +323,24 @@ impl Hub {
         }
         self.pages.replace(pages);
 
-        // Accounts that may notify have to be loaded to do so. Give the tab on
-        // screen a head start, so opening the app does not feel slow.
+        // Accounts that may notify have to be loaded to do so. They come one at a
+        // time and after the tab on screen, so opening the app does not feel slow.
         let hub = Rc::downgrade(self);
-        glib::timeout_add_local_once(Duration::from_millis(2500), move || {
-            let Some(hub) = hub.upgrade() else { return };
+        let waited = Cell::new(0);
+        glib::timeout_add_seconds_local(1, move || {
+            let Some(hub) = hub.upgrade() else { return glib::ControlFlow::Break };
             let pages = hub.pages.borrow().clone();
-            for page in pages.iter().filter(|p| p.notify.get()) {
-                hub.open(page);
+            let waits = |p: &Page| p.notify.get() && !p.site.local && p.view.borrow().is_none();
+            let Some(next) = pages.iter().find(|p| waits(p)) else {
+                return glib::ControlFlow::Break;
+            };
+            waited.set(waited.get() + 1);
+            let loading = pages.iter().any(|p| p.view.borrow().as_ref().is_some_and(|v| v.is_loading()));
+            if !loading || waited.get() >= TURN {
+                waited.set(0);
+                hub.open(next);
             }
+            glib::ControlFlow::Continue
         });
     }
 
@@ -342,6 +355,7 @@ impl Hub {
                 hub.show(&page);
             }
         });
+        self.load_when_pointed_at(&page);
         let action = gio::SimpleAction::new_stateful(&format!("notify-{}", page.id), None, &false.to_variant());
         let (hub, p) = (Rc::downgrade(self), Rc::downgrade(&page));
         action.connect_activate(move |_, _| {
@@ -367,6 +381,26 @@ impl Hub {
         }
         self.show_media(&page);
         page
+    }
+
+    /// Starts loading a tab a moment before the click that opens it.
+    fn load_when_pointed_at(self: &Rc<Self>, page: &Rc<Page>) {
+        if page.site.local {
+            return;
+        }
+        let pointer = gtk::EventControllerMotion::new();
+        let (hub, p) = (Rc::downgrade(self), Rc::downgrade(page));
+        pointer.connect_enter(move |pointer, _, _| {
+            let (hub, p, pointer) = (hub.clone(), p.clone(), pointer.downgrade());
+            glib::timeout_add_local_once(REST, move || {
+                if let (Some(hub), Some(page), Some(pointer)) = (hub.upgrade(), p.upgrade(), pointer.upgrade())
+                    && pointer.contains_pointer()
+                {
+                    hub.open(&page);
+                }
+            });
+        });
+        page.tab.add_controller(pointer);
     }
 
     fn close_page(&self, page: &Rc<Page>) {
@@ -477,6 +511,7 @@ impl Hub {
                 if !w.is_maximized() && !w.is_fullscreen() {
                     hub.store.set_window_size(w.default_size());
                 }
+                hub.store.finish();
                 hub.app.quit();
             }
             glib::Propagation::Proceed

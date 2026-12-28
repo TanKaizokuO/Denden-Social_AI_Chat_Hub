@@ -37,6 +37,10 @@ use std::{
 const SETTLE: Duration = Duration::from_secs(20);
 /// Sites blink their titles, so a lower count must hold this long to be believed.
 const BLINK: f64 = 3.0;
+/// A pointer that rests on a tab this many seconds is about to click it.
+const REST: f64 = 0.12;
+/// The next account loads after this many seconds, even when a page is still loading.
+const TURN: u32 = 8;
 /// What the app wants to know about a page while it runs.
 const WATCHED: [&str; 3] = ["title", "URL", "canGoBack"];
 
@@ -134,6 +138,27 @@ define_class!(
     // ---- What buttons and menus do -------------------------------------------
 
     impl Hub {
+        /// Starts loading a tab a moment before the click that opens it.
+        #[unsafe(method(mouseEntered:))]
+        fn pointer_on_tab(&self, event: &NSEvent) {
+            let Some(area) = event.trackingArea() else { return };
+            let page = self.ivars().pages.borrow().iter()
+                .find(|p| p.tab.trackingAreas().iter().any(|a| ptr::addr_eq(&*a, &*area))).cloned();
+            let Some(page) = page else { return };
+            let hub = self.retain();
+            later(REST, move || {
+                let at = page.tab.convertPoint_fromView(hub.parts().window.mouseLocationOutsideOfEventStream(), None);
+                // The tab may have been closed in the meantime.
+                if page.tab.window().is_some() && page.tab.mouse_inRect(at, page.tab.bounds()) {
+                    hub.open(&page);
+                }
+            });
+        }
+
+        // Asked for together with the one above.
+        #[unsafe(method(mouseExited:))]
+        fn pointer_off_tab(&self, _: &NSEvent) {}
+
         #[unsafe(method(showTab:))]
         fn show_tab(&self, tab: &NSButton) {
             let page = self.ivars().pages.borrow().iter().find(|p| ptr::eq(&*p.tab, tab)).cloned();
@@ -774,18 +799,26 @@ impl Hub {
             allow_notifications();
         }
 
-        // Accounts that may notify have to be loaded to do so. Give the tab on
-        // screen a head start, so opening the app does not feel slow.
-        let hub = self.retain();
-        later(2.5, move || {
-            let pages = hub.ivars().pages.borrow().clone();
-            for page in pages.iter().filter(|p| p.notify.get()) {
-                hub.open(page);
-            }
-        });
+        self.load_waiting(1);
         // By then the web view of a removed account is gone.
         let hub = self.retain();
         later(4.0, move || hub.delete_removed());
+    }
+
+    /// Accounts that may notify have to be loaded to do so. They come one at a
+    /// time and after the tab on screen, so opening the app does not feel slow.
+    fn load_waiting(&self, waited: u32) {
+        let hub = self.retain();
+        later(1.0, move || {
+            let pages = hub.ivars().pages.borrow().clone();
+            let Some(next) = pages.iter().find(|p| p.notify.get() && p.view.borrow().is_none()) else { return };
+            let loading = pages.iter().any(|p| p.view.borrow().as_ref().is_some_and(|v| unsafe { v.isLoading() }));
+            if loading && waited < TURN {
+                return hub.load_waiting(waited + 1);
+            }
+            hub.open(next);
+            hub.load_waiting(1);
+        });
     }
 
     fn add_page(&self, account: &Account) -> Rc<Page> {
@@ -793,6 +826,18 @@ impl Hub {
         page.set_icon(self.icon(page.site.id).as_deref());
         page.body.setHidden(true);
         fill(&page.body, &self.parts().content);
+        let pointer = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                NSRect::ZERO, // as large as the tab, because of InVisibleRect
+                NSTrackingAreaOptions::MouseEnteredAndExited
+                    | NSTrackingAreaOptions::ActiveInKeyWindow
+                    | NSTrackingAreaOptions::InVisibleRect,
+                Some(self),
+                None,
+            )
+        };
+        page.tab.addTrackingArea(&pointer);
         page
     }
 

@@ -194,7 +194,7 @@ On Arch, `makepkg -si` in `packaging/arch` works too. Use a package or `scripts/
 
 ## Good to know
 
-- **Loading:** the last used tab loads first, then every account that may notify you. Other tabs load on first click, then stay loaded.
+- **Loading:** the last used tab loads first, then the accounts that may notify you, one at a time. Other tabs load when you first point at or open them, then stay loaded.
 - **Links:** a link to another of these sites opens in its tab, if you have that app open here. Sign-in pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
 - **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which the web engines Denden uses do not have, so for them you get a short "3 unread" when the count goes up.
 - **Microphone and camera:** the app asks once per account and remembers when you allow it. To take it back, right-click the tab and switch it off. Location and screen sharing are always refused.

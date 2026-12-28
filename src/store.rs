@@ -9,10 +9,51 @@ use crate::keyfile::{KeyFile, KeyFileFlags};
 #[cfg(not(target_os = "macos"))]
 use gtk4::glib::{self, KeyFile, KeyFileFlags};
 use std::{cell::RefCell, fs, path::PathBuf};
+#[cfg(not(target_os = "macos"))]
+use std::{cell::OnceCell, sync::mpsc, thread};
 
 pub struct Store {
     file: RefCell<KeyFile>,
     path: PathBuf,
+    #[cfg(not(target_os = "macos"))]
+    writer: OnceCell<mpsc::Sender<Job>>,
+}
+
+#[cfg(not(target_os = "macos"))]
+enum Job {
+    Save(String),
+    /// Answered once everything sent before it is on the disk.
+    Finish(mpsc::Sender<()>),
+}
+
+/// GLib waits until the disk has the file, which takes longer than a frame.
+/// Tab switches save too, so that wait happens on a thread of its own.
+#[cfg(not(target_os = "macos"))]
+fn start_writer(path: PathBuf) -> mpsc::Sender<Job> {
+    let (jobs, queue) = mpsc::channel();
+    thread::spawn(move || {
+        while let Ok(first) = queue.recv() {
+            let (mut newest, mut waiting) = (None, Vec::new());
+            for job in std::iter::once(first).chain(queue.try_iter()) {
+                match job {
+                    Job::Save(text) => newest = Some(text),
+                    Job::Finish(done) => waiting.push(done),
+                }
+            }
+            if let Some(text) = newest {
+                let saved = fs::create_dir_all(path.parent().unwrap_or(&path))
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| glib::file_set_contents(&path, text.as_bytes()).map_err(|e| e.to_string()));
+                if let Err(e) = saved {
+                    eprintln!("denden: could not save settings: {e}");
+                }
+            }
+            for done in waiting {
+                let _ = done.send(());
+            }
+        }
+    });
+    jobs
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -35,16 +76,42 @@ fn is_offered(site: &Site) -> bool {
 
 impl Store {
     pub fn open() -> Self {
-        let path = config_dir().join("settings.ini");
+        Self::read(config_dir().join("settings.ini"))
+    }
+
+    fn read(path: PathBuf) -> Self {
         let file = KeyFile::new();
         if path.exists()
             && let Err(e) = file.load_from_file(&path, KeyFileFlags::NONE)
         {
             eprintln!("denden: ignoring unreadable {}: {e}", path.display());
         }
-        Self { file: RefCell::new(file), path }
+        Self {
+            file: RefCell::new(file),
+            path,
+            #[cfg(not(target_os = "macos"))]
+            writer: OnceCell::new(),
+        }
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn change(&self, edit: impl FnOnce(&KeyFile)) {
+        edit(&self.file.borrow());
+        let text = self.file.borrow().to_data().into();
+        let _ = self.writer.get_or_init(|| start_writer(self.path.clone())).send(Job::Save(text));
+    }
+
+    /// Waits until every change is on the disk. Has to run before the app quits.
+    #[cfg(not(target_os = "macos"))]
+    pub fn finish(&self) {
+        if let Some(writer) = self.writer.get() {
+            let (done, wait) = mpsc::channel();
+            let _ = writer.send(Job::Finish(done));
+            let _ = wait.recv();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
     fn change(&self, edit: impl FnOnce(&KeyFile)) {
         edit(&self.file.borrow());
         let saved = fs::create_dir_all(config_dir())
@@ -174,5 +241,26 @@ impl Store {
     }
     pub fn set_zoom(&self, site: &str, zoom: f64) {
         self.change(|f| f.set_double(site, "zoom", zoom));
+    }
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_change_is_saved_before_quitting() {
+        let folder = std::env::temp_dir().join(format!("denden-store-{}", std::process::id()));
+        let path = folder.join("new/settings.ini");
+        let store = Store::read(path.clone());
+        for i in 0..200 {
+            store.set_last_tab(&format!("tab-{i}"));
+        }
+        store.set_zoom("x", 1.3);
+        store.finish();
+        let saved = Store::read(path);
+        assert_eq!(saved.last_tab().as_deref(), Some("tab-199"));
+        assert_eq!(saved.zoom("x"), 1.3);
+        fs::remove_dir_all(folder).unwrap();
     }
 }
