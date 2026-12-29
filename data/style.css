@@ -87,3 +87,7 @@ window.hub { background: @hub_bar; color: @hub_fg; }
   transition: transform 220ms cubic-bezier(0.3, 0, 0.1, 1), background 220ms ease;
 }
 .hub .setup button.switch:checked .knob { background: @hub_badge_fg; transform: translateX(22px); }
+
+/* Some themes draw thin lines as border images. At a fractional screen scale
+   GTK 4.14 can redraw one with no width, and cairo then aborts the whole app. */
+.hub-files * { border-image: none; }
