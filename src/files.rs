@@ -145,6 +145,7 @@ impl Picker {
             .modal(true)
             .destroy_with_parent(true)
             .build();
+        dialog.add_css_class("hub-files"); // see style.css
         dialog.set_transient_for(parent);
         dialog.add_button("Cancel", gtk::ResponseType::Cancel);
         dialog.add_button("Open", gtk::ResponseType::Accept);
