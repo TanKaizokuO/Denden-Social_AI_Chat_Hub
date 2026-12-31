@@ -9,6 +9,8 @@ mod store;
 mod mac;
 
 #[cfg(not(target_os = "macos"))]
+mod camera;
+#[cfg(not(target_os = "macos"))]
 mod files;
 #[cfg(not(target_os = "macos"))]
 mod hub;
@@ -31,6 +33,7 @@ fn main() -> gtk4::glib::ExitCode {
     use gtk4::{self as gtk, gio, glib, prelude::*};
     use std::{cell::RefCell, rc::Rc};
 
+    camera::avoid_portal();
     glib::set_application_name("Denden");
     let app = gtk::Application::builder()
         .application_id(APP_ID)

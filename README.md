@@ -234,6 +234,7 @@ src/accounts.rs   accounts and their names
 src/setup.rs      the start screen
 src/hub.rs        window, tabs, notifications, permissions, downloads
 src/files.rs      pasting images and files, the window for picking files
+src/camera.rs     keeps pages from freezing when they look for microphones
 src/ledger.rs     builds the Token Ledger page
 src/theme.rs      colours, dark and light
 src/store.rs      settings file

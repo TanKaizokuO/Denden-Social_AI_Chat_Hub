@@ -45,6 +45,7 @@ Building and running it needs a Mac. `.github/workflows/packages.yml` builds it 
 - It has no browser push. WhatsApp sends page notifications; for the other sites the app watches the unread count in the page title.
 - Every site is allowed to notify when WebKit starts. `Hub::notify` applies the user's choice.
 - A paste event carries no image and no copied files. `src/paste.js` asks the app for them and pastes again. It runs in its own script world: never let the page's own scripts reach that message, or a site could read the clipboard. Copied files are only handed over when another app copied them.
+- Before 2.55 a page freezes for good, at full processor load, when the desktop's camera portal does not answer. `src/camera.rs` keeps WebKit from asking it. Its call has to stay the first thing in `main`. Remove the file once every supported system has 2.55. The Flatpak still asks the portal, because it has no other way to a camera.
 - A web view's signal handlers hold its `Page`. `Hub::close_page` has to drop the view, or neither is freed.
 
 ## Mac
