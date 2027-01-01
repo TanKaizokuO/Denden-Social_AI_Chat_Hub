@@ -29,6 +29,7 @@ Building and running it needs a Mac. `.github/workflows/packages.yml` builds it 
 - Links to other websites open in the default browser. Only login pages may open inside.
 - Closing the window quits. No tray icon, no autostart.
 - No voice or video calls.
+- Tabs out of view for 15 minutes are unloaded, chosen by the owner on 2027-01-02: hidden pages kept over 1 GB each. `is_idle` and `src/draft.js` decide what stays. Tabs that may notify always stay.
 - Dark glass: the window carries one see-through tint, everything on it is clear or a thin veil, and each website is a solid rounded pane. Websites are never made transparent. How see-through the tint is belongs in the user's `style.css`; the built-in one is nearly solid, because not every desktop blurs what is behind a window.
 - Colours are neutral. No accent-coloured fills. Every colour is a `hub_*` name defined in both `data/dark.css` and `data/light.css`.
 
@@ -46,7 +47,8 @@ Building and running it needs a Mac. `.github/workflows/packages.yml` builds it 
 - Every site is allowed to notify when WebKit starts. `Hub::notify` applies the user's choice.
 - A paste event carries no image and no copied files. `src/paste.js` asks the app for them and pastes again. It runs in its own script world: never let the page's own scripts reach that message, or a site could read the clipboard. Copied files are only handed over when another app copied them.
 - Before 2.55 a page freezes for good, at full processor load, when the desktop's camera portal does not answer. `src/camera.rs` keeps WebKit from asking it. Its call has to stay the first thing in `main`. Remove the file once every supported system has 2.55. The Flatpak still asks the portal, because it has no other way to a camera.
-- A web view's signal handlers hold its `Page`. `Hub::close_page` has to drop the view, or neither is freed.
+- A web view's signal handlers hold its `Page`. `Page::drop_view` has to drop the view, or neither is freed. It also has to end the web process: WebKit keeps a closed page's process, with its memory, for the next page of that site.
+- Do not lower WebKit's memory limit for pages (`MemoryPressureSettings`, 3 GB by default). Tried at 1.5 GB on 2027-01-02: test pages used more memory on average, not less.
 
 ## Mac
 

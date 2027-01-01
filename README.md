@@ -194,7 +194,8 @@ On Arch, `makepkg -si` in `packaging/arch` works too. Use a package or `scripts/
 
 ## Good to know
 
-- **Loading:** the last used tab loads first, then the accounts that may notify you, one at a time. Other tabs load when you first point at or open them, then stay loaded.
+- **Loading:** the last used tab loads first, then the accounts that may notify you, one at a time. Other tabs load when you first point at or open them.
+- **Memory:** a tab you have not looked at for 15 minutes is unloaded, and comes back on the same page when you open it. It stays loaded while it may notify you, plays sound, uses the microphone or camera, has a login window open or a download runs, or holds text you typed and did not send.
 - **Links:** a link to another of these sites opens in its tab, if you have that app open here. Sign-in pages (Google, Apple, Facebook, Microsoft) open inside the app, because the login needs to report back.
 - **Notifications:** right-click a tab to switch them on or off. WhatsApp sends its own, with sender and message. The other sites rely on browser push, which the web engines Denden uses do not have, so for them you get a short "3 unread" when the count goes up.
 - **Microphone and camera:** the app asks once per account and remembers when you allow it. To take it back, right-click the tab and switch it off. Location and screen sharing are always refused.
@@ -234,6 +235,7 @@ src/accounts.rs   accounts and their names
 src/setup.rs      the start screen
 src/hub.rs        window, tabs, notifications, permissions, downloads
 src/files.rs      pasting images and files, the window for picking files
+src/draft.js      tells whether a page holds text that was not sent
 src/camera.rs     keeps pages from freezing when they look for microphones
 src/ledger.rs     builds the Token Ledger page
 src/theme.rs      colours, dark and light
