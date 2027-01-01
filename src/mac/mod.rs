@@ -41,6 +41,10 @@ const BLINK: f64 = 3.0;
 const REST: f64 = 0.12;
 /// The next account loads after this many seconds, even when a page is still loading.
 const TURN: u32 = 8;
+/// A tab out of view this long gives its memory back.
+const KEEP: Duration = Duration::from_secs(15 * 60);
+/// How often to look for such tabs, in seconds.
+const LOOK: f64 = 60.0;
 /// What the app wants to know about a page while it runs.
 const WATCHED: [&str; 3] = ["title", "URL", "canGoBack"];
 
@@ -642,6 +646,7 @@ impl Hub {
         }
         self.parts().window.makeKeyAndOrderFront(None);
         NSApplication::sharedApplication(self.mtm()).activate();
+        self.unload_hidden();
     }
 
     fn page(&self) -> Option<Rc<Page>> {
@@ -705,7 +710,9 @@ impl Hub {
         let parts = self.parts();
         self.remove_setup();
         parts.bar.setHidden(false);
-        self.ivars().current.replace(Some(page.clone()));
+        if let Some(before) = self.ivars().current.replace(Some(page.clone())) {
+            before.left_at.set(Instant::now());
+        }
         for p in self.ivars().pages.borrow().iter() {
             let on = p.id == page.id;
             p.tab.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
@@ -851,19 +858,89 @@ impl Hub {
         for window in popups {
             window.close();
         }
-        if let Some(view) = page.view.take() {
-            unsafe {
-                for key in WATCHED {
-                    view.removeObserver_forKeyPath(self, &NSString::from_str(key));
-                }
-                view.stopLoading();
-                // It holds this object and the scripts, so this lets it go.
-                let scripts = view.configuration().userContentController();
-                scripts.removeAllScriptMessageHandlers();
-            }
-            view.removeFromSuperview();
-        }
+        self.drop_view(page);
         page.body.removeFromSuperview();
+    }
+
+    fn drop_view(&self, page: &Page) {
+        let Some(view) = page.view.take() else { return };
+        unsafe {
+            for key in WATCHED {
+                view.removeObserver_forKeyPath(self, &NSString::from_str(key));
+            }
+            view.stopLoading();
+            // It holds this object and the scripts, so this lets it go.
+            let scripts = view.configuration().userContentController();
+            scripts.removeAllScriptMessageHandlers();
+        }
+        view.removeFromSuperview();
+    }
+
+    /// Whether unloading the tab would go unnoticed, as far as the app can tell.
+    fn is_idle(&self, page: &Page) -> bool {
+        let Some(view) = &*page.view.borrow() else { return false };
+        let off = WKMediaCaptureState::None;
+        page.left_at.get().elapsed() >= KEEP
+            && self.page().is_none_or(|p| p.id != page.id)
+            && !page.notify.get()
+            && unsafe { view.microphoneCaptureState() == off && view.cameraCaptureState() == off }
+            && !self.ivars().popups.borrow().iter().any(|p| p.page.id == page.id)
+            && self.ivars().downloads.borrow().is_empty()
+    }
+
+    /// Unloads tabs that were out of view for long, and looks again later.
+    /// Hidden pages keep all their memory otherwise.
+    fn unload_hidden(&self) {
+        let hub = self.retain();
+        later(LOOK, move || {
+            let pages = hub.ivars().pages.borrow().clone();
+            for page in pages.iter().filter(|p| hub.is_idle(p)) {
+                hub.unload_unless_used(page);
+            }
+            hub.unload_hidden();
+        });
+    }
+
+    /// Asks the page whether it plays something or holds typed text first.
+    fn unload_unless_used(&self, page: &Page) {
+        let Some(view) = page.view.borrow().clone() else { return };
+        let id = page.id.clone();
+        let asked = view.clone();
+        let playing = RcBlock::new(move |state: WKMediaPlaybackState| {
+            if state == WKMediaPlaybackState::Playing {
+                return;
+            }
+            let id = id.clone();
+            let typed = RcBlock::new(move |typed: *mut AnyObject, _: *mut NSError| {
+                let typed = unsafe { typed.as_ref() }.and_then(|t| t.downcast_ref::<NSNumber>());
+                if typed.is_some_and(|typed| !typed.boolValue()) {
+                    HUB.with(|hub| {
+                        // The tab may have been opened while the page was answering.
+                        let Some(hub) = hub.get() else { return };
+                        if let Some(page) = hub.find(&id).filter(|p| hub.is_idle(p)) {
+                            hub.unload(&page);
+                        }
+                    });
+                }
+            });
+            unsafe {
+                asked.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    ns_string!(include_str!("../draft.js")),
+                    None,
+                    &WKContentWorld::defaultClientWorld(asked.mtm()),
+                    Some(&typed),
+                );
+            }
+        });
+        unsafe { view.requestMediaPlaybackStateWithCompletionHandler(&playing) };
+    }
+
+    /// Ends the page but keeps the tab. `open` brings it back.
+    fn unload(&self, page: &Page) {
+        page.state.replace(page.view.borrow().as_ref().and_then(|v| unsafe { v.interactionState() }));
+        page.loaded_at.set(None);
+        page.failed_url.take();
+        self.drop_view(page);
     }
 
     /// Deletes the saved logins of accounts the user removed. `Store::removed`
@@ -890,7 +967,7 @@ impl Hub {
         }
     }
 
-    /// Creates the web view the first time a tab is needed.
+    /// Creates the web view when a tab is needed and not loaded.
     fn open(&self, page: &Rc<Page>) {
         if page.view.borrow().is_some() {
             return;
@@ -933,7 +1010,16 @@ impl Hub {
                 );
             }
         }
-        page.view.replace(Some(view));
+        page.left_at.set(Instant::now());
+        page.view.replace(Some(view.clone()));
+        if let Some(state) = page.state.take() {
+            page.show_web(true);
+            unsafe { view.setInteractionState(Some(&state)) };
+            // Nothing to go back to when the page had never loaded.
+            if unsafe { view.backForwardList().currentItem() }.is_some() {
+                return;
+            }
+        }
         self.load(page, &self.for_user(page, page.site.home));
     }
 
@@ -1010,7 +1096,11 @@ impl Hub {
     }
 
     fn reload_page(&self, page: &Rc<Page>) {
+        let was_loaded = page.view.borrow().is_some();
         self.open(page);
+        if !was_loaded {
+            return;
+        }
         let failed = page.failed_url.take();
         if let Some(url) = failed {
             self.load(page, &url);

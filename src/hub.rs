@@ -27,6 +27,10 @@ const BLINK: Duration = Duration::from_secs(3);
 const REST: Duration = Duration::from_millis(120);
 /// The next account loads after this many seconds, even when a page is still loading.
 const TURN: u32 = 8;
+/// A tab out of view this long gives its memory back.
+const KEEP: Duration = Duration::from_secs(15 * 60);
+/// How often to look for such tabs, in seconds.
+const LOOK: u32 = 60;
 
 struct Page {
     /// The account's id. Unlike its label, it never changes.
@@ -48,6 +52,12 @@ struct Page {
     status_text: gtk::Label,
     retry: gtk::Button,
     view: RefCell<Option<webkit::WebView>>,
+    /// Address and history of an unloaded tab, to carry on where it was.
+    state: RefCell<Option<webkit::WebViewSessionState>>,
+    /// When the tab was last on screen, or loaded ahead of that.
+    left_at: Cell<Instant>,
+    /// The login window the site opened last.
+    popup: glib::WeakRef<gtk::Window>,
     loaded_at: Cell<Option<Instant>>,
     /// Address that failed to load. Reloading would do nothing, so load it again.
     failed_url: RefCell<Option<String>>,
@@ -179,6 +189,12 @@ impl Hub {
         hub.set_up_web_context();
         hub.set_up_actions();
         hub.set_up_window();
+        let h = Rc::downgrade(&hub);
+        glib::timeout_add_seconds_local(LOOK, move || {
+            let Some(hub) = h.upgrade() else { return glib::ControlFlow::Break };
+            hub.unload_hidden();
+            glib::ControlFlow::Continue
+        });
 
         match hub.store.accounts() {
             Some(accounts) => {
@@ -237,7 +253,9 @@ impl Hub {
     }
 
     fn show(self: &Rc<Self>, page: &Rc<Page>) {
-        self.current.replace(Some(page.clone()));
+        if let Some(before) = self.current.replace(Some(page.clone())) {
+            before.left_at.set(Instant::now());
+        }
         for p in self.pages.borrow().iter() {
             p.tab.set_active(p.id == page.id);
         }
@@ -413,9 +431,40 @@ impl Hub {
         self.app.withdraw_notification(&page.id);
         page.menu.unparent();
         self.stack.remove(&page.container);
-        // The view's handlers hold the page, so this is what lets both go.
-        if let Some(view) = page.view.take() {
-            page.body.remove(&view);
+        page.drop_view();
+    }
+
+    /// Whether unloading the tab would go unnoticed, as far as the app can tell.
+    fn is_idle(&self, page: &Page) -> bool {
+        let Some(view) = &*page.view.borrow() else { return false };
+        let off = webkit::MediaCaptureState::None;
+        page.left_at.get().elapsed() >= KEEP
+            && self.page().is_none_or(|p| p.id != page.id)
+            && !page.notify.get()
+            && !view.is_playing_audio()
+            && view.microphone_capture_state() == off
+            && view.camera_capture_state() == off
+            && page.asks.first_child().is_none()
+            && !page.popup.upgrade().is_some_and(|w| w.is_visible())
+            && self.downloading.borrow().is_empty()
+    }
+
+    /// Unloads tabs that were out of view for long. Hidden pages keep all their
+    /// memory, often over 1 GB each, and WebKit does not take it back.
+    fn unload_hidden(self: &Rc<Self>) {
+        for page in self.pages.borrow().iter().filter(|p| self.is_idle(p)) {
+            let Some(view) = page.view.borrow().clone() else { continue };
+            let (hub, p) = (Rc::downgrade(self), Rc::downgrade(page));
+            let world = Some("denden-draft");
+            view.evaluate_javascript(include_str!("draft.js"), world, None, gio::Cancellable::NONE, move |typed| {
+                // The tab may have been opened while the page was answering.
+                if let (Some(hub), Some(page)) = (hub.upgrade(), p.upgrade())
+                    && typed.is_ok_and(|typed| !typed.to_boolean())
+                    && hub.is_idle(&page)
+                {
+                    page.unload();
+                }
+            });
         }
     }
 
@@ -435,7 +484,7 @@ impl Hub {
         session
     }
 
-    /// Creates the web view the first time a tab is needed.
+    /// Creates the web view when a tab is needed and not loaded.
     fn open(self: &Rc<Self>, page: &Rc<Page>) {
         if page.view.borrow().is_some() || (page.site.local && !ledger::page().exists()) {
             return;
@@ -463,7 +512,15 @@ impl Hub {
         self.wire_tab(page, &view);
         page.body.add_named(&view, Some("web"));
         page.body.set_visible_child_name("web");
-        view.load_uri(&self.for_user(page, page.site.home));
+        let last = page.state.take().and_then(|state| {
+            view.restore_session_state(&state);
+            view.back_forward_list()?.current_item()
+        });
+        match last {
+            Some(last) => view.go_to_back_forward_list_item(&last),
+            None => view.load_uri(&self.for_user(page, page.site.home)),
+        }
+        page.left_at.set(Instant::now());
         page.view.replace(Some(view));
     }
 
@@ -618,9 +675,13 @@ impl Hub {
     }
 
     fn reload(self: &Rc<Self>, page: &Rc<Page>) {
+        let was_loaded = page.view.borrow().is_some();
         self.open(page);
         if page.site.local {
             return self.update_ledger(page, true);
+        }
+        if !was_loaded {
+            return;
         }
         if let Some(url) = page.failed_url.take() {
             self.load(page, &url);
@@ -835,6 +896,7 @@ impl Hub {
             .css_classes(["hub"])
             .child(&view)
             .build();
+        page.popup.set(Some(&window));
         let keys = gtk::ShortcutController::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.add_shortcut(gtk::Shortcut::new(
@@ -921,6 +983,7 @@ impl Hub {
         let p = page.clone();
         view.connect_web_process_terminated(move |_, reason| {
             let why = match reason {
+                webkit::WebProcessTerminationReason::TerminatedByApi => return,
                 webkit::WebProcessTerminationReason::ExceededMemoryLimit => "The page used too much memory.",
                 _ => "The page stopped unexpectedly.",
             };
@@ -1359,6 +1422,9 @@ impl Page {
             status_text,
             retry,
             view: RefCell::default(),
+            state: RefCell::default(),
+            left_at: Cell::new(Instant::now()),
+            popup: glib::WeakRef::new(),
             loaded_at: Cell::default(),
             failed_url: RefCell::default(),
             count: Cell::default(),
@@ -1401,6 +1467,24 @@ impl Page {
         self.status_title.set_text(title);
         self.status_text.set_text(text);
         self.body.set_visible_child_name("status");
+    }
+
+    /// Ends the page but keeps the tab. `Hub::open` brings it back.
+    fn unload(&self) {
+        self.state.replace(self.view.borrow().as_ref().and_then(|v| v.session_state()));
+        self.loaded_at.set(None);
+        self.failed_url.take();
+        self.drop_view();
+        self.set_busy(false);
+    }
+
+    /// The view's handlers hold the page, so this is what lets both go.
+    fn drop_view(&self) {
+        if let Some(view) = self.view.take() {
+            // Otherwise WebKit keeps the process, with all its memory, for a later page.
+            view.terminate_web_process();
+            self.body.remove(&view);
+        }
     }
 
     fn title_count(&self) -> u32 {

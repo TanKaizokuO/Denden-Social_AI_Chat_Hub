@@ -6,7 +6,7 @@ use crate::{
     accounts::Account,
     sites::{self, Site},
 };
-use objc2::{MainThreadOnly, rc::Retained, sel};
+use objc2::{MainThreadOnly, rc::Retained, runtime::AnyObject, sel};
 use objc2_app_kit::*;
 use objc2_foundation::{NSArray, NSEdgeInsets, NSSize, NSString, ns_string};
 use objc2_web_kit::WKWebView;
@@ -28,6 +28,10 @@ pub struct Page {
     status_title: Retained<NSTextField>,
     status_text: Retained<NSTextField>,
     pub view: RefCell<Option<Retained<WKWebView>>>,
+    /// Address and history of an unloaded tab, to carry on where it was.
+    pub state: RefCell<Option<Retained<AnyObject>>>,
+    /// When the tab was last on screen, or loaded ahead of that.
+    pub left_at: Cell<Instant>,
     pub loaded_at: Cell<Option<Instant>>,
     /// Address that failed to load. Reloading would do nothing, so load it again.
     pub failed_url: RefCell<Option<String>>,
@@ -80,6 +84,8 @@ impl Page {
             status_title,
             status_text,
             view: RefCell::default(),
+            state: RefCell::default(),
+            left_at: Cell::new(Instant::now()),
             loaded_at: Cell::default(),
             failed_url: RefCell::default(),
             count: Cell::default(),
